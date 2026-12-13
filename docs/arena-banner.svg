@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 350" role="img" aria-labelledby="title desc">
+  <title id="title">Shuttle Clash</title>
+  <desc id="desc">First-person badminton. A spotlight falls on a jade court with a badminton net and a shuttlecock.</desc>
+  <defs>
+    <linearGradient id="wall" x2="0.9" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#101e25"/><stop offset="1" stop-color="#143b37"/></linearGradient>
+    <linearGradient id="floor" x1="0" x2="0" y2="1"><stop stop-color="#287554"/><stop offset="1" stop-color="#16443b"/></linearGradient>
+    <pattern id="stands" width="14" height="12" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="1.8" fill="#b3efd0"/><path d="M10 9h3" stroke="#ffc994" stroke-width="2"/></pattern>
+    <pattern id="net" width="16" height="12" patternUnits="userSpaceOnUse"><path d="M0 0H16M0 0V12" fill="none" stroke="#d0f5e7" stroke-width=".8" opacity=".5"/></pattern>
+  </defs>
+  <rect width="1200" height="350" rx="22" fill="url(#wall)"/>
+  <path d="M687 47h496v131H660z" fill="url(#stands)" opacity=".35"/>
+  <path d="M695 162h394l111 183H575z" fill="url(#floor)"/>
+  <path d="M733 162L669 345m380-183 69 183m-384-166h322m-370 120h432m-424-61h407m-209 4 3 101" fill="none" stroke="#a5eac5" stroke-width="2" opacity=".67"/>
+  <path d="M703 154h388v70H703z" fill="url(#net)"/>
+  <path d="M703 238v-85h388v85" fill="none" stroke="#d3f8e7" stroke-width="4"/>
+  <path d="M841 78l-53 16m63-26-33 7m47 21-43 15" stroke="#c6faa5" opacity=".53" stroke-width="3" stroke-linecap="round"/>
+  <g transform="translate(939 77) rotate(32)">
+    <path d="m-47-19 56 6v26l-56 6zm6 0 42 8m-42 11h42m-42 12 42-8" fill="#ecf8e9" stroke="#a2c8b3" stroke-width="2" stroke-linejoin="round"/>
+    <path d="M9-13h7c17 0 17 26 0 26H9z" fill="#cbff80"/>
+  </g>
+  <g font-family="system-ui,Segoe UI,sans-serif">
+    <text x="64" y="78" fill="#c7ff8b" font-size="19" font-weight="700" letter-spacing="5">CHAMPIONSHIP NIGHT</text>
+    <text x="61" y="175" fill="#f4fff8" font-size="75" font-weight="850" letter-spacing="-3">Shuttle Clash</text>
+    <text x="65" y="225" fill="#c1dbd4" font-size="25">First-person badminton for the web</text>
+    <path d="M66 280h30" stroke="#c7ff8b" stroke-width="4" stroke-linecap="round"/>
+    <text x="111" y="288" fill="#f1fff7" font-size="18" font-weight="600">SOLO PRACTICE  /  PRIVATE ROOMS</text>
+  </g>
+</svg>

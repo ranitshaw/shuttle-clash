@@ -1,8 +1,12 @@
+![Shuttle Clash: Championship Night stadium artwork](docs/arena-banner.svg)
+
 # Shuttle Clash
 
-**First-person badminton you can play on a phone.** Practice against the CPU, or send a room code to up to three friends and play a quick match without creating an account.
+[![Build and test](https://github.com/ranitshaw/shuttle-clash/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/ranitshaw/shuttle-clash/actions/workflows/test.yml)
 
-[Play the current hosted game](https://shuttle-clash-rooms.lissomeaudio16.chatgpt.site)
+**First-person badminton for phones and desktop browsers.** Practice against the CPU or send a room code to up to three friends. Matches are first to seven, and nobody needs an account to play.
+
+[Play Shuttle Clash](https://shuttle-clash-rooms.lissomeaudio16.chatgpt.site) · [Run locally](#run-locally) · [Architecture](docs/ARCHITECTURE.md) · [Deploy your own copy](#deploy-on-vercel--supabase)
 
 ## Play a match
 
@@ -32,7 +36,7 @@ npm run build  # Builds static browser assets into public/
 
 ## Install as a web app
 
-On the Vercel build, choose **Install app**. If your browser doesn't show an install prompt, open the link directly in Chrome or Safari and use **Install app** or **Add to Home Screen**. Finish one successful online load before trying Solo Play offline. Offline mode does not include room creation, joining, or multiplayer.
+On an HTTPS deployment of this repository, choose **Install app**. If your browser doesn't show an install prompt, open the link directly in Chrome or Safari and use **Install app** or **Add to Home Screen**. Finish one successful online load before trying Solo Play offline. Offline mode does not include room creation, joining, or multiplayer.
 
 ## How it works
 
@@ -59,7 +63,14 @@ flowchart LR
 
 1. Create a dedicated Supabase project. Run [`supabase/bootstrap.sql`](supabase/bootstrap.sql) once in the SQL Editor. It enables row-level security and grants room-table access only to the server role.
 2. Import this repo into Vercel. Use the **Other** framework preset, **Node.js 24**, `npm run build`, and the `public` output directory. The committed `vercel.json` sets these build options and uses the Mumbai function region to match the production database location.
-3. Set `SUPABASE_URL` and `SUPABASE_SECRET_KEY` in Vercel's server environment. Use a Supabase **secret** key, not a publishable key. Never commit it, expose it in browser code, or prefix it with a public environment-variable marker.
+3. Set the server variables below in Vercel. Keep `SUPABASE_SECRET_KEY` marked **Sensitive** and scoped to Production unless you have a separate preview database. A publishable key will not work for the room API. Never commit a real `.env` file or put the key in client JavaScript.
+   
+   | Variable | What to enter |
+   | --- | --- |
+   | `SUPABASE_URL` | The project URL, for example `https://your-project-ref.supabase.co` |
+   | `SUPABASE_SECRET_KEY` | A server-only Supabase secret key (starts with `sb_secret_`) |
+   
+   The committed [`.env.example`](.env.example) lists both names with placeholders. The local development server uses an in-memory store, so it does not need these variables.
 4. Deploy. In two browser sessions, create and join a room, start, serve, and verify that both sessions see the same score. Confirm that **Solo Play** can still start when network access is disabled after the first online load.
 
 Set up your own Supabase project and change the Vercel function region if your database is elsewhere. See [Vercel's Node.js runtime documentation](https://vercel.com/docs/functions/runtimes/node-js) and [Supabase's API key guide](https://supabase.com/docs/guides/getting-started/api-keys).
@@ -70,6 +81,6 @@ Set up your own Supabase project and change the Vercel function region if your d
 - Rooms expire after two hours. The server only exposes the current player's own seat token; tokens and room responses are not cached by the app.
 - Match history is local to this browser. There is no account sync, shared leaderboard, chat, or voice.
 - This is a casual browser game. Online matches depend on the connection, and mobile browsers can restrict fullscreen or installation.
-- The linked current game and the Vercel deployment are separate environments. Active rooms and saved browser data do not move between domains.
+- The linked game and any Vercel deployment of this repository are separate environments. Active rooms and saved browser data do not move between domains.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for development and [SECURITY.md](SECURITY.md) for responsible reporting. No open-source license has been selected.
