@@ -6,7 +6,7 @@
 
 **First-person badminton for phones and desktop browsers.** Practice against the CPU or send a room code to up to three friends. Matches are first to seven, and nobody needs an account to play.
 
-[Play Shuttle Clash](https://shuttle-clash-rooms.lissomeaudio16.chatgpt.site) · [Run locally](#run-locally) · [Architecture](docs/ARCHITECTURE.md) · [Deploy your own copy](#deploy-on-vercel--supabase)
+[Play the installable web app](https://shuttle-clash.vercel.app) · [Original hosted game](https://shuttle-clash-rooms.lissomeaudio16.chatgpt.site) · [Run locally](#run-locally) · [Architecture](docs/ARCHITECTURE.md) · [Deploy your own copy](#deploy-on-vercel--supabase)
 
 ## Play a match
 
@@ -81,6 +81,6 @@ Set up your own Supabase project and change the Vercel function region if your d
 - Rooms expire after two hours. The server only exposes the current player's own seat token; tokens and room responses are not cached by the app.
 - Match history is local to this browser. There is no account sync, shared leaderboard, chat, or voice.
 - This is a casual browser game. Online matches depend on the connection, and mobile browsers can restrict fullscreen or installation.
-- The linked game and any Vercel deployment of this repository are separate environments. Active rooms and saved browser data do not move between domains.
+- The original hosted game and the Vercel web app are separate environments. Active rooms and saved browser data do not move between domains.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for development and [SECURITY.md](SECURITY.md) for responsible reporting. No open-source license has been selected.
