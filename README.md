@@ -1,2 +1,75 @@
-# shuttle-clash
-First-person badminton for mobile and desktop. Practice solo or invite friends to a private match.
+# Shuttle Clash
+
+**First-person badminton you can play on a phone.** Practice against the CPU, or send a room code to up to three friends and play a quick match without creating an account.
+
+[Play the current hosted game](https://shuttle-clash-rooms.lissomeaudio16.chatgpt.site)
+
+## Play a match
+
+1. Choose **Solo Play** or **Create private room**. For multiplayer, copy the invite, wait for 2–4 players, then start the match. Lock the room to prevent new joins. If you return in the same browser, use **Rejoin last room** to restore your existing seat before the room expires. To switch browsers, copy your private rejoin link under **Keep my seat** (or in in-game **Controls**) and only open it yourself; friends should use the ordinary invitation.
+2. Turn your phone sideways. Drag on the left half to move and swipe the right half to look. Double-tap the look side to face the net again. On a computer, use **WASD** or the **arrow keys** to move.
+3. Tap the racket button to serve, then follow the gold landing ring. Swing when it turns green. A short early tap is buffered; better contact produces a smash. On a keyboard, **Space** swings.
+4. First to **7** wins. Pause freezes a solo match; in multiplayer it pauses only your controls and the remaining players can keep playing.
+
+Use **Controls** to move or resize the joystick, racket, and aim controls and choose their individual visibility. **Customize player** previews your avatar. **Player profile & scoreboard** stores your nickname, wins, losses, and recent results in this browser. The championship arena includes a reactive crowd, a trophy-style results screen, and optional crowd sound.
+
+## Run locally
+
+Requires **Node.js 24** and npm. There are no third-party runtime packages, credentials, or hosted databases needed for local development.
+
+```sh
+git clone https://github.com/ranitshaw/shuttle-clash.git
+cd shuttle-clash
+npm run dev
+```
+
+Open `http://127.0.0.1:3000`. To test multiplayer, open a second tab and join the first tab's room. Local rooms use memory and disappear when the server stops. Set the `PORT` environment variable if port 3000 is already in use.
+
+```sh
+npm test       # Game rules, store adapter and four-seat HTTP smoke tests
+npm run build  # Builds static browser assets into public/
+```
+
+## Install as a web app
+
+On the Vercel build, choose **Install app**. If your browser doesn't show an install prompt, open the link directly in Chrome or Safari and use **Install app** or **Add to Home Screen**. Finish one successful online load before trying Solo Play offline. Offline mode does not include room creation, joining, or multiplayer.
+
+## How it works
+
+| Area | Implementation |
+| --- | --- |
+| Court and controls | Canvas 2D with an eye-level perspective, mobile pointers, and desktop keyboard input |
+| Solo practice | Shared game rules and a CPU player run in the browser |
+| Private multiplayer | Vercel Functions check the room code and per-seat token; Supabase Postgres persists temporary rooms |
+| Shared match state | Browser clients poll the server; version checks prevent competing updates from overwriting each other |
+| Player preferences | Avatar, control layout, nickname, and personal scoreboard stay in browser storage |
+| App shell | Web manifest, original app icons, and a service worker for offline Solo Play |
+
+```mermaid
+flowchart LR
+    A[Browser and mobile controls] --> B[Local solo rules and CPU]
+    A --> C[Same-origin Vercel room API]
+    C --> D[(Supabase Postgres)]
+    A --> E[Device-local profile and controls]
+```
+
+`web/` contains the browser sources. `server/` contains matchmaking, authoritative game rules, and the database adapter. `api/` exposes the Vercel function, `supabase/` defines the database, and `scripts/` contains the build, development server, and tests.
+
+## Deploy on Vercel + Supabase
+
+1. Create a dedicated Supabase project. Run [`supabase/bootstrap.sql`](supabase/bootstrap.sql) once in the SQL Editor. It enables row-level security and grants room-table access only to the server role.
+2. Import this repo into Vercel. Use the **Other** framework preset, **Node.js 24**, `npm run build`, and the `public` output directory. The committed `vercel.json` sets these build options and uses the Mumbai function region to match the production database location.
+3. Set `SUPABASE_URL` and `SUPABASE_SECRET_KEY` in Vercel's server environment. Use a Supabase **secret** key, not a publishable key. Never commit it, expose it in browser code, or prefix it with a public environment-variable marker.
+4. Deploy. In two browser sessions, create and join a room, start, serve, and verify that both sessions see the same score. Confirm that **Solo Play** can still start when network access is disabled after the first online load.
+
+Set up your own Supabase project and change the Vercel function region if your database is elsewhere. See [Vercel's Node.js runtime documentation](https://vercel.com/docs/functions/runtimes/node-js) and [Supabase's API key guide](https://supabase.com/docs/guides/getting-started/api-keys).
+
+## Privacy and current limits
+
+- The lobby is public. Matches aren't listed; share the room code only with your players. A code is an invitation, not an identity.
+- Rooms expire after two hours. The server only exposes the current player's own seat token; tokens and room responses are not cached by the app.
+- Match history is local to this browser. There is no account sync, shared leaderboard, chat, or voice.
+- This is a casual browser game. Online matches depend on the connection, and mobile browsers can restrict fullscreen or installation.
+- The linked current game and the Vercel deployment are separate environments. Active rooms and saved browser data do not move between domains.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for development and [SECURITY.md](SECURITY.md) for responsible reporting. No open-source license has been selected.
