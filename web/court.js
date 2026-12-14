@@ -49,6 +49,7 @@ async function api(cmd,extra={}){
  const version=Number.isSafeInteger(val.version)?val.version:0;
  if(version>lastVersion||(version===lastVersion&&seq>=lastReq)){
   lastReq=seq;lastVersion=version;if(Number.isSafeInteger(val.moveSeq)){moveSeq=Math.max(moveSeq,val.moveSeq);if(pendingStop&&val.moveSeq>=pendingStop.seq)pendingStop=null;}
+  if(state&&(state.phase!==val.phase||state.round!==val.round||state.flight?.start!==val.flight?.start))notice='';
   if(state?.flight&&val.flight&&state.flight.team!==val.flight.team&&val.flight.seat===val.you){anim=performance.now();notice=val.notice||'';}
   const received=Date.now(),serverEnd=val.serverSentAt??val.serverTime;
   const transit=Math.max(0,received-sent-Math.max(0,serverEnd-val.serverTime));
