@@ -11,14 +11,16 @@ const tag=new URLSearchParams(location.hash.slice(1)),deviceHost=tag.get('seat')
 const privateHost=deviceHost&&/^[a-f0-9]{32}$/.test(deviceHost)&&roomQuery&&/^[A-HJ-KM-NP-Z2-9]{8}$/.test(roomQuery)?{code:roomQuery,key:deviceHost}:null;
 if(tag.has('seat')||tag.has('host'))history.replaceState(null,'',location.pathname+location.search);
 const tabSeat='shuttle-seat',lastSeat='shuttle-last-seat',byRoom='shuttle-seats-by-room';
-let lastVersion=-1;
+let lastVersion=-1,bestTransit=Infinity;
 function status(x){say(by('status'),x);}
 function validSeat(v){return v&&/^[A-HJ-KM-NP-Z2-9]{8}$/.test(v.code)&&/^[a-f0-9]{32}$/.test(v.key)&&(!v.savedAt||Date.now()-v.savedAt<2*60*60*1000)?v:null;}
 function readSeat(store,key){try{return validSeat(JSON.parse(store.getItem(key)));}catch{return null;}}
 function roomSeats(){try{return Object.fromEntries(Object.entries(JSON.parse(localStorage.getItem(byRoom))||{}).filter(([,v])=>validSeat(v)));}catch{return {};}}
 function seatFor(code){
  const tab=readSeat(sessionStorage,tabSeat),last=readSeat(localStorage,lastSeat),saved=roomSeats()[code];
- const list=[saved,tab,last].filter(v=>v?.code===code);
+ // An explicitly joined seat belongs to this tab, even if another tab is the host.
+ if(tab?.code===code)return tab;
+ const list=[saved,last].filter(v=>v?.code===code);
  return list.find(v=>v.seat===0)||list[0]||null;
 }
 function rememberSeat(v,fromLobby=false){
@@ -43,12 +45,17 @@ async function api(cmd,extra={}){
  if(gen!==generation)return;
  if(!res.ok){const error=new Error(val.error||'Request failed.');error.status=res.status;throw error;}
  if(session&&val.code!==session.code)return;
- if(cmd==='create'||cmd==='join'){session={code:val.code,key:val.key,seat:val.you,savedAt:Date.now()};rememberSeat(session);lastReq=0;lastVersion=-1;}
+ if(cmd==='create'||cmd==='join'){session={code:val.code,key:val.key,seat:val.you,savedAt:Date.now()};rememberSeat(session);lastReq=0;lastVersion=-1;bestTransit=Infinity;}
  const version=Number.isSafeInteger(val.version)?val.version:0;
  if(version>lastVersion||(version===lastVersion&&seq>=lastReq)){
   lastReq=seq;lastVersion=version;if(Number.isSafeInteger(val.moveSeq)){moveSeq=Math.max(moveSeq,val.moveSeq);if(pendingStop&&val.moveSeq>=pendingStop.seq)pendingStop=null;}
   if(state?.flight&&val.flight&&state.flight.team!==val.flight.team&&val.flight.seat===val.you){anim=performance.now();notice=val.notice||'';}
-  const sample=val.serverTime-(sent+Date.now())/2;offset=state?offset+clamp(sample-offset,-65,65)*.22:sample;state=val;if(val.message)notice=val.message;paint();
+  const received=Date.now(),serverEnd=val.serverSentAt??val.serverTime;
+  const transit=Math.max(0,received-sent-Math.max(0,serverEnd-val.serverTime));
+  const sample=(val.serverTime+serverEnd-sent-received)/2;
+  bestTransit=Math.min(bestTransit,transit);
+  if(!state)offset=sample;else if(transit<=bestTransit+200)offset+=clamp(sample-offset,-65,65)*.22;
+  state=val;if(val.message)notice=val.message;paint();
  }
  return val;
 }
@@ -61,7 +68,7 @@ async function refreshRoom(){
 }
 function watch(){clearInterval(poll);poll=setInterval(refreshRoom,210);}
 function reconnect(saved){
- if(!saved||busy)return;generation++;predicted=null;session=saved;state=null;lastVersion=-1;lastReq=0;busy=true;status('Reconnecting to your seat…');
+ if(!saved||busy)return;generation++;predicted=null;session=saved;state=null;lastVersion=-1;lastReq=0;bestTransit=Infinity;busy=true;status('Reconnecting to your seat…');
  api('state').then(v=>{if(!v)return;session={...saved,seat:v.you};rememberSeat(session);status('');watch();}).catch(e=>{
   if(e.status===404||e.status===403)leave(e.message,true);
   else{session=null;status('Could not reconnect yet. Tap Rejoin last room to retry.');updateRejoin();}
@@ -187,7 +194,7 @@ by('start').onclick=()=>act('start');by('again').onclick=()=>solo?beginSolo():ac
 let lastTouchSwing=-Infinity;
 function racketSwing(){
  if(!state||state.phase==='done'||localPause||by('arena').classList.contains('layout-editing')||!by('pause-card').hidden)return;
- anim=performance.now();notice='';act('swing',{aim});
+ anim=performance.now();notice='';act('swing',solo?{aim}:{aim,round:state.round??0,flight:state.flight?.start??null});
 }
 by('swing').addEventListener('pointerdown',event=>{
  if(event.pointerType!=='touch'&&event.pointerType!=='pen')return;

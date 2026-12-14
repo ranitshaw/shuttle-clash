@@ -120,3 +120,34 @@ assert.equal(stationary,false,'standing still cannot cover a cross-court clear o
 assert.equal(covered,true,'moving to cover the corner makes the return possible');
 const guarded=model.newSolo(700000,'__proto__');assert.equal(guarded.difficulty,'easy');
 console.log('All aim lanes, mirrored corner shots, net clearance, drag, four skill levels and Expert footwork passed.');
+
+const doubles=runInNewContext(ruleSource+fs.readFileSync('web/solo.js','utf8')+';({serve,act,advance,position,hitInfo})');
+const makeDoubles=()=>({players:[
+ {team:0,seat:0,x:-1.45,z:-3.6},{team:1,seat:1,x:1.45,z:3.6},
+ {team:0,seat:2,x:1.45,z:-3.6},{team:1,seat:3,x:-1.45,z:3.6}
+],phase:'lobby',score:[0,0],round:0});
+const group=makeDoubles(),[host,ember,jadeMate,emberMate]=group.players;
+assert.equal(doubles.act(group,host,'start',{},800000)[0],true);
+assert.equal(doubles.act(group,host,'swing',{aim:0,round:1,flight:null},800100)[0],true);
+const incoming=group.flight;
+const receiveAt=incoming.start+Math.round((incoming.end-incoming.start)*.74);
+const meet=doubles.position(incoming,receiveAt-55);
+Object.assign(ember,{x:meet.x+1,z:meet.z});Object.assign(emberMate,{x:meet.x+.12,z:meet.z});
+const earlyAt=incoming.start+Math.round((incoming.end-incoming.start)*.52);
+assert.match(doubles.act(group,ember,'swing',{aim:-1,round:1,flight:incoming.start},earlyAt)[1],/queued/);
+assert.match(doubles.act(group,emberMate,'swing',{aim:1,round:1,flight:incoming.start},earlyAt+8)[1],/queued/);
+assert.equal(doubles.advance(group,receiveAt),true);
+assert.equal(group.flight.seat,3,'the teammate closest to the shuttle returns it');
+assert.ok(group.flight.to.x<0,'right is mirrored for Ember');
+assert.deepEqual(doubles.act(group,jadeMate,'swing',{aim:-1,round:1,flight:incoming.start},receiveAt+1)[0],false);
+assert.equal(group.flight.seat,3,'a late tap cannot hit a different shuttle');
+doubles.advance(group,group.flight.end+121);
+assert.equal(group.score.join(','),'0,1','a missed shot scores exactly once');
+assert.equal(doubles.advance(group,receiveAt+15000),false);
+group.phase='done';group.winner=1;
+emberMate.x=2.5;emberMate.z=5.88;emberMate.paused=true;
+assert.equal(doubles.act(group,host,'start',{},900000)[0],true);
+assert.equal(group.round,2);assert.equal(emberMate.x,-1.45);assert.equal(emberMate.z,3.6);assert.equal(emberMate.paused,false);
+assert.equal(doubles.act(group,host,'swing',{aim:0,round:1,flight:null},900005)[0],false,'old rematch taps cannot serve');
+assert.equal(doubles.act(group,host,'swing',{aim:0,round:2,flight:null},900010)[0],true);
+console.log('Doubles honors the nearest teammate, ignores late swing packets, shares points and resets every player.');

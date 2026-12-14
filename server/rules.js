@@ -58,7 +58,7 @@ function hitInfo(st,p,now){
  const current=playerAt(p,now),dx=Math.abs(shot.x-current.x),dz=Math.abs(shot.z-current.z);
  const can=shot.u>=limits.window&&shot.z*sign<0&&shot.y>=.11&&shot.y<=3.45&&dx<=limits.reach&&dz<=limits.depth;
  const perfect=can&&dx<.78&&dz<1.35&&shot.y>=1.10&&shot.y<=2.44;
- return {shot,can,perfect};
+ return {shot,can,perfect,distance:dx*dx+dz*dz};
 }
 function returnShot(st,p,now,aim,timing){
  p.pendingReturn=null;serve(st,p,now,aim,timing.shot,timing.perfect);
@@ -67,13 +67,16 @@ function advance(st,now){
  if(st.phase!=='rally')return false;
  const f=st.flight;
  if(now<=f.end+120){
+  const candidates=[];
   for(const p of st.players){
    const next=p.pendingReturn;
    if(!next||p.paused||next.flight!==f.start||next.until<now)continue;
    const timing=hitInfo(st,p,now-55);
-   if(timing?.can){returnShot(st,p,now,next.aim,timing);return true;}
+   if(timing?.can)candidates.push({p,next,timing});
   }
-  return false;
+  candidates.sort((a,b)=>a.timing.distance-b.timing.distance||(a.next.at??0)-(b.next.at??0)||a.p.seat-b.p.seat);
+  if(!candidates.length)return false;
+  const {p,next,timing}=candidates[0];returnShot(st,p,now,next.aim,timing);return true;
  }
  const pointTeam=st.flight.team;
  st.score[pointTeam]++;st.winner=st.score[pointTeam]>=7?pointTeam:null;
@@ -97,7 +100,7 @@ function act(st,p,cmd,body,now){
   if(p.seat!==0)return [false,'Only the host starts the match.'];
   if(!['lobby','done'].includes(st.phase))return [false,'The match is already running.'];
   if(st.players.length<2)return [false,'Invite at least one friend first.'];
-  for(const player of st.players){player.paused=false;player.pendingReturn=null;player.motion=null;}
+  for(const player of st.players){const spawn=seats[player.seat];player.x=spawn.x;player.z=spawn.z;player.paused=false;player.pendingReturn=null;player.motion=null;}
   st.round=(st.round||0)+1;st.phase='serve';st.server=0;st.score=[0,0];st.flight=null;st.winner=null;st.notice='Jade is serving';return [true];
  }
  if(cmd==='move'){
@@ -119,13 +122,16 @@ function act(st,p,cmd,body,now){
  }
  if(cmd==='swing'){
   const aim=aimDirection(body.aim);
+  // Ignore delayed taps meant for a previous flight or match. Legacy clients may omit these fields.
+  if(!soloLevel(st)&&(body.round!==undefined&&body.round!==(st.round??0)||
+    body.flight!==undefined&&body.flight!==(st.flight?.start??null)))return [false,'That shot has already ended.'];
   if(st.phase==='serve'&&p.seat===st.server){serve(st,p,now,aim);return [true];}
   if(st.phase!=='rally'||st.flight.team===p.team)return [false,'Wait for the other team’s shot.'];
   const timing=hitInfo(st,p,now-55);
   if(timing?.can){returnShot(st,p,now,aim,timing);return [true,st.notice];}
   const f=st.flight,limits=timingFor(st,p),buffer=limits.buffer,first=f.start+(f.end-f.start)*limits.window;
   if(!(soloLevel(st)&&p.seat===1)&&timing&&now+buffer>=first&&now<f.end-85){
-   p.pendingReturn={flight:f.start,until:now+buffer,aim};return [true,'Early tap queued · stay near the shuttle'];
+   p.pendingReturn={flight:f.start,until:now+buffer,at:now,aim};return [true,'Early tap queued · stay near the shuttle'];
   }
   return [false,timing?.shot.u>=limits.window?'Move closer to the landing ring.':'Wait for the shuttle to cross the net.'];
  }

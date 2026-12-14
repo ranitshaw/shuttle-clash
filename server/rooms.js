@@ -16,7 +16,7 @@ export async function handleRooms(request,store){
   const n=await store.count(now);if(n>=200)return json(429,{error:'The lobby is busy. Try again later.'});
   for(let i=0;i<4;i++){const p=member(0,body.avatar),code=randomCode(),st={code,players:[p],phase:'lobby',score:[0,0],server:0,winner:null,flight:null,notice:'Waiting for friends'};
    const created=await store.insert(code,now+limit,st);
-   if(created)return json(201,{...send(st,0,now),version:0,key:p.key});
+   if(created)return json(201,{...send(st,0,now),serverSentAt:Date.now(),version:0,key:p.key});
   }return json(503,{error:'Could not open a room. Try again.'});
  }
  if(!['join','state','move','swing','start','lock','pause'].includes(cmd)||typeof body.code!=='string'||!/^[A-HJ-KM-NP-Z2-9]{8}$/.test(body.code))return json(400,{error:'Enter an eight-character room code.'});
@@ -36,7 +36,7 @@ export async function handleRooms(request,store){
   if(change){
    if(!await store.save(st.code,row.version,st))continue;
   }
-  const response={...send(st,p.seat,now,message),version:row.version+(change?1:0)};if(cmd==='join')response.key=p.key;return json(200,response);
+  const response={...send(st,p.seat,now,message),serverSentAt:Date.now(),version:row.version+(change?1:0)};if(cmd==='join')response.key=p.key;return json(200,response);
  }return json(409,{error:'Room is busy. Try again.'});
  }catch{return json(503,{error:'Room service is unavailable. Try again in a moment.'});}
 }
