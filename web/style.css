@@ -103,3 +103,9 @@ html::backdrop{background:#0b1c1a}
 .results-card #final{margin:.15rem 0 .55rem;color:#e1ede7}
 
 .app-install{padding-top:.7rem}.app-install p{margin:0;font-size:.84rem;color:var(--sub)}
+
+.solo-mode {display:flex;flex-wrap:wrap;align-items:center;gap:.65rem;margin:.9rem 0;color:#def2dc;font-size:.9rem;}
+.solo-mode label{margin:0}.solo-mode select{width:auto;min-width:8rem}
+#aim-picker:not([hidden]) {position:absolute;z-index:14;display:flex;gap:.3rem;padding:.35rem;border-radius:.72rem;background:#0c211d;border:1px solid #749c76;box-shadow:0 .4rem 1rem #0008;touch-action:manipulation}
+#aim-picker button{min-height:44px;padding:.35rem .55rem;white-space:nowrap;font-size:.78rem}
+#aim-picker button[aria-pressed="true"]{background:#d9fb9e;color:#143423;border-color:#d9fb9e}

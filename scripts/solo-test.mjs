@@ -44,7 +44,7 @@ assert.match(shots.act(practice,trainee,'swing',{},early)[1],/queued/);
 assert.equal(practice.flight.team,1);
 for(let t=early;t<=early+690;t+=15) if(shots.advance(practice,t))break;
 assert.equal(practice.flight.team,0);assert.equal(practice.score.join(','),'0,0');
-const online=shots.newSolo(205000);online.assisted=false;shots.serve(online,online.players[1],205000);const f=online.flight;
+const online=shots.newSolo(205000);delete online.difficulty;shots.serve(online,online.players[1],205000);const f=online.flight;
 const fair=shots.act(online,online.players[0],'swing',{},f.start+Math.round((f.end-f.start)*.48));
 assert.match(fair[1],/queued/);
 for(let t=f.start+1200;t<f.end;t+=40)if(shots.advance(online,t))break;
@@ -76,3 +76,47 @@ const front=direction(0,1,Math.PI/2),diagonal=direction(1,1,.7);
 assert.ok(front.x>.9999&&Math.abs(front.z)<1e-9,'forward follows the camera');
 assert.ok(Math.abs(Math.hypot(diagonal.x,diagonal.z)-1)<1e-9,'no diagonal speed boost');
 console.log('Online prediction responds immediately, is bounded, and reconciles on release.');
+
+const model=runInNewContext(ruleSource+fs.readFileSync('web/solo.js','utf8')+';({newSolo,serve,act,position,hitInfo,cpuAim})');
+const compare=(a,b)=>assert.ok(Math.abs(a-b)<1e-7,`${a} != ${b}`);
+for(const team of [0,1])for(const target of [-1,0,1])for(const kind of ['serve','clear','smash']){
+ const game=model.newSolo(400000,'normal'),p=game.players[team],sign=team===0?1:-1;
+ const origin=kind==='serve'?null:{x:-1.9*sign,y:1.55,z:-3.1*sign};
+ game.players[1-team].x=2.55;
+ model.serve(game,p,400000,target,origin,kind==='smash');
+ const f=game.flight,at=u=>model.position(f,f.start+u*(f.end-f.start));
+ assert.equal(f.to.x*sign,target*(kind==='serve'?2.38:2.48));
+ if(target&&kind==='clear')assert.ok(Math.abs(f.to.z)>6.3&&Math.abs(f.to.z)<6.7);
+ assert.ok(Math.abs(f.to.x)<2.59);
+ compare(at(0).y,f.from.y);compare(at(1).y,0);compare(at(1).x,f.to.x);compare(at(1).z,f.to.z);
+ assert.ok(Math.abs(at(.25).z-at(0).z)>Math.abs(at(1).z-at(.75).z),'starts fast then slows');
+ assert.ok(at(.75).y>at(.95).y,'drops late in flight');
+ let low=0,high=1;
+ for(let i=0;i<28;i++){const mid=(low+high)/2;if(at(mid).z*sign<0)low=mid;else high=mid;}
+ assert.ok(at((low+high)/2).y>=1.68,'every intended shot clears the 1.55 m net');
+ game.players[1-team].x=-2.55;
+ model.serve(game,p,400000,target,origin,kind==='smash');
+ assert.equal(game.flight.to.x,f.to.x,'receiver movement does not steer the shot');
+}
+const modeStats=['easy','normal','hard','expert'].map(level=>{
+ const game=model.newSolo(500000,level),p=game.players[0],bot=game.players[1];
+ p.x=0;model.serve(game,bot,500000,0);
+ const f=game.flight;let window=0;
+ for(let t=f.start;t<f.end;t+=5)if(model.hitInfo(game,p,t)?.can)window+=5;
+ return {duration:f.end-f.start,window};
+});
+for(let i=1;i<modeStats.length;i++){
+ assert.ok(modeStats[i].duration<modeStats[i-1].duration);
+ assert.ok(modeStats[i].window<modeStats[i-1].window);
+}
+const deep=model.newSolo(600000,'expert'),human=deep.players[0],bot=deep.players[1];
+assert.equal(model.cpuAim(deep,bot),-1);
+model.serve(deep,bot,600000,-1,{x:1.45,y:1.4,z:3.1});
+const cross=deep.flight;let stationary=false,covered=false;
+for(let t=cross.start;t<cross.end;t+=5)stationary||=!!model.hitInfo(deep,human,t)?.can;
+human.x=cross.to.x;human.z=-5.85;
+for(let t=cross.start;t<cross.end;t+=5)covered||=!!model.hitInfo(deep,human,t)?.can;
+assert.equal(stationary,false,'standing still cannot cover a cross-court clear on Expert');
+assert.equal(covered,true,'moving to cover the corner makes the return possible');
+const guarded=model.newSolo(700000,'__proto__');assert.equal(guarded.difficulty,'easy');
+console.log('All aim lanes, mirrored corner shots, net clearance, drag, four skill levels and Expert footwork passed.');

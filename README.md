@@ -17,6 +17,12 @@
 
 Use **Controls** to move or resize the joystick, racket, and aim controls and choose their individual visibility. **Customize player** previews your avatar. **Player profile & scoreboard** stores your nickname, wins, losses, and recent results in this browser. The championship arena includes a reactive crowd, a trophy-style results screen, and optional crowd sound.
 
+### Aim and difficulty
+
+Choose **Easy**, **Normal**, **Hard**, or **Expert** before pressing Solo Play. Stronger CPU opponents react faster and aim away from you; your own reach and early-tap assistance also tighten. Private rooms use the same timing for everyone.
+
+In a match, tap the current aim (initially **Center**) and select **Far left**, **Center**, or **Far right**, relative to your side of the net. Far shots land near the sidelines rather than following your opponent. Move toward the landing ring before you swing at an incoming shuttle.
+
 ## Run locally
 
 Requires **Node.js 24** and npm. There are no third-party runtime packages, credentials, or hosted databases needed for local development.

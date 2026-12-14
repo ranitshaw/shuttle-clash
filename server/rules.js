@@ -18,21 +18,46 @@ function selectServer(st,team){
  if(!pool.length)return null;
  return pool[Math.max(0,st.score[0]+st.score[1]-1)%pool.length].seat;
 }
+// Difficulty only applies to solo. Online play always uses the same rules for both teams.
+const levels=Object.freeze({
+ easy:{reach:2.48,depth:2.85,window:.54,buffer:690,pace:1,botSpeed:2.55,react:.29,botSwing:.77,missEvery:4},
+ normal:{reach:1.66,depth:1.95,window:.59,buffer:370,pace:.93,botSpeed:3.25,react:.20,botSwing:.71,missEvery:7},
+ hard:{reach:1.23,depth:1.55,window:.64,buffer:200,pace:.85,botSpeed:4.1,react:.14,botSwing:.66,missEvery:11},
+ expert:{reach:.94,depth:1.25,window:.67,buffer:105,pace:.77,botSpeed:4.75,react:.10,botSwing:.62,missEvery:0}
+});
+const onlineTiming={reach:1.95,depth:2.3,window:.57,buffer:600,pace:1};
+const soloLevel=(st)=>Object.hasOwn(levels,st.difficulty)?levels[st.difficulty]:null;
+function timingFor(st,p){const level=soloLevel(st);return level&&p.seat===0?level:onlineTiming;}
+const aimDirection=value=>value===-1||value===1?value:0;
+function height(fromY,arc,s){return fromY*(1-s)+4*arc*s*Math.pow(1-s,.74);}
 function serve(st,p,now,aim=0,from=null,smash=false){
- const opponents=receiving(st,1-p.team),active=opponents.filter(player=>!player.paused);
- const target=(active.length?active:opponents).sort((a,b)=>Math.abs(a.x-aim)-Math.abs(b.x-aim))[0];
- if(!target)return;
- const receiver=playerAt(target,now),sender=playerAt(p,now),tx=clamp(receiver.x+aim*.42,-2.6,2.6),tz=(1-2*p.team)*(smash?4.65:3.3);
- st.flight={start:now+140,end:now+(smash?1740:2460),team:p.team,seat:p.seat,from:from??{x:sender.x,y:1.25,z:sender.z},to:{x:tx,y:0,z:tz},arc:smash?1.25:2.6,smash};
+ if(!st.players.some(other=>other.team!==p.team))return;
+ const sign=p.team===0?1:-1,side=aimDirection(aim);
+ const sender=playerAt(p,now),origin=from??{x:sender.x,y:1.25,z:sender.z};
+ const tx=sign*side*(from?2.48:2.38);
+ const tz=sign*(from?(side?(smash?5.10:6.38):(smash?4.45:4.03)):(side?5.53:3.68));
+ const span=Math.hypot(tx-origin.x,tz-origin.z);
+ const speed=smash?8.9:5.35,pace=soloLevel(st)?.pace??1;
+ const duration=Math.round(clamp((.89+span/speed)*1000,smash?1160:1680,smash?1730:2710)*pace);
+ const crossing=-origin.z/(tz-origin.z);
+ // Keep the shot above the tape even on a long diagonal. Smashes have a flatter arc.
+ const clearance=(1.69-origin.y*(1-crossing))/(4*crossing*Math.pow(1-crossing,.74));
+ const arc=Math.max(clearance,smash?.94:from?(side?1.94:1.77):2.06);
+ st.flight={start:now+90,end:now+90+duration,team:p.team,seat:p.seat,from:origin,to:{x:tx,y:0,z:tz},arc,drag:smash?1.05:.57,smash};
  st.phase='rally';st.notice=smash?'Perfect timing · Smash!':from?'Nice return!':'Shuttle in play';
 }
-function position(f,now){const u=clamp((now-f.start)/(f.end-f.start),0,1);return {u,x:f.from.x+(f.to.x-f.from.x)*u,y:f.from.y*(1-u)+4*f.arc*u*(1-u),z:f.from.z+(f.to.z-f.from.z)*u};}
+function position(f,now){
+ const u=clamp((now-f.start)/(f.end-f.start),0,1);
+ // Legacy in-progress rooms keep the old curve until their next shot.
+ const s=f.drag?-Math.expm1(-f.drag*u)/-Math.expm1(-f.drag):u;
+ return {u,x:f.from.x+(f.to.x-f.from.x)*s,y:f.drag?height(f.from.y,f.arc,s):f.from.y*(1-u)+4*f.arc*u*(1-u),z:f.from.z+(f.to.z-f.from.z)*s};
+}
 function hitInfo(st,p,now){
  const f=st.flight;if(st.phase!=='rally'||!f||f.team===p.team||p.paused)return null;
- const shot=position(f,now),sign=p.team===0?1:-1,assist=st.assisted&&p.seat===0;
+ const shot=position(f,now),sign=p.team===0?1:-1,limits=timingFor(st,p);
  const current=playerAt(p,now),dx=Math.abs(shot.x-current.x),dz=Math.abs(shot.z-current.z);
- const can=shot.u>=(assist?.55:.59)&&shot.z*sign<0&&shot.y>=.11&&shot.y<=3.45&&dx<=(assist?2.48:1.95)&&dz<=(assist?2.85:2.3);
- const perfect=can&&dx<.86&&dz<1.55&&shot.y>=1.10&&shot.y<=2.44;
+ const can=shot.u>=limits.window&&shot.z*sign<0&&shot.y>=.11&&shot.y<=3.45&&dx<=limits.reach&&dz<=limits.depth;
+ const perfect=can&&dx<.78&&dz<1.35&&shot.y>=1.10&&shot.y<=2.44;
  return {shot,can,perfect};
 }
 function returnShot(st,p,now,aim,timing){
@@ -93,16 +118,16 @@ function act(st,p,cmd,body,now){
   p.lastMove=now;return [true];
  }
  if(cmd==='swing'){
-  const sign=p.team===0?1:-1,aim=clamp((Number(body.aim)||0)*sign,-1,1)*2.1;
+  const aim=aimDirection(body.aim);
   if(st.phase==='serve'&&p.seat===st.server){serve(st,p,now,aim);return [true];}
   if(st.phase!=='rally'||st.flight.team===p.team)return [false,'Wait for the other team’s shot.'];
   const timing=hitInfo(st,p,now-55);
   if(timing?.can){returnShot(st,p,now,aim,timing);return [true,st.notice];}
-  const f=st.flight,assisted=st.assisted&&p.seat===0,buffer=assisted?690:650,first=f.start+(f.end-f.start)*(assisted?.55:.59);
-  if(!(st.assisted&&p.seat===1)&&timing&&now+buffer>=first&&now<f.end-85){
+  const f=st.flight,limits=timingFor(st,p),buffer=limits.buffer,first=f.start+(f.end-f.start)*limits.window;
+  if(!(soloLevel(st)&&p.seat===1)&&timing&&now+buffer>=first&&now<f.end-85){
    p.pendingReturn={flight:f.start,until:now+buffer,aim};return [true,'Early tap queued · stay near the shuttle'];
   }
-  return [false,timing?.shot.u>=.59?'Move closer to the landing ring.':'Wait for the shuttle to cross the net.'];
+  return [false,timing?.shot.u>=limits.window?'Move closer to the landing ring.':'Wait for the shuttle to cross the net.'];
  }
  return [false];
 }
