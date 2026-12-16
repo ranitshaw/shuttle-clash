@@ -14,29 +14,31 @@ export async function handleRooms(request,store){
  if(cmd==='create'){
   if(Math.random()<.1)await store.prune(now);
   const n=await store.count(now);if(n>=200)return json(429,{error:'The lobby is busy. Try again later.'});
-  for(let i=0;i<4;i++){const p=member(0,body.avatar,body.name),code=randomCode(),st={code,players:[p],phase:'lobby',score:[0,0],server:0,winner:null,flight:null,notice:'Waiting for friends'};
+  for(let i=0;i<4;i++){const p=member(0,body.avatar,body.name),code=randomCode(),st={code,players:[p],hostSeat:0,phase:'lobby',score:[0,0],server:0,winner:null,flight:null,notice:'Waiting for friends'};
    const created=await store.insert(code,now+limit,st);
    if(created)return json(201,{...send(st,0,now),serverSentAt:Date.now(),version:0,key:p.key});
   }return json(503,{error:'Could not open a room. Try again.'});
  }
- if(!['join','state','move','swing','start','lock','pause','lobby'].includes(cmd)||typeof body.code!=='string'||!/^[A-HJ-KM-NP-Z2-9]{8}$/.test(body.code))return json(400,{error:'Enter an eight-character room code.'});
+ if(!['join','state','move','swing','start','lock','pause','lobby','leave'].includes(cmd)||typeof body.code!=='string'||!/^[A-HJ-KM-NP-Z2-9]{8}$/.test(body.code))return json(400,{error:'Enter an eight-character room code.'});
  for(let attempt=0;attempt<6;attempt++){
-  const row=await store.get(body.code,now);if(!row)return json(404,{error:'Room not found or expired.'});
-  const st=row.data;
+  const row=await store.get(body.code,now);if(!row)return json(404,{error:'Room not found or expired.',reason:'room_expired'});
+  const st=row.data;if(st.closed)return json(404,{error:'Room closed.',reason:'room_expired'});
   const existing=typeof body.key==='string'&&st.players.find(p=>p.key===body.key);
   let p=existing,change=false,message;
   if(cmd==='join'&&!existing){
    if(st.phase!=='lobby')return json(409,{error:'This match has already started.'});
    if(st.locked)return json(409,{error:'The host has locked this room.'});
    if(st.players.length>=4)return json(409,{error:'This room is full (4 players).'});
-   p=member(st.players.length,body.avatar,body.name,nextTeam(st));st.players.push(p);placeTeams(st);change=true;
-  }else if(!p)return json(403,{error:'Join this room before playing.'});
-  change=advance(st,now)||change;
+   const free=[0,1,2,3].find(id=>!st.players.some(player=>player.seat===id));
+   p=member(free,body.avatar,body.name,nextTeam(st));st.players.push(p);placeTeams(st);change=true;
+  }else if(!p)return json(403,{error:'Join this room before playing.',reason:'seat_missing'});
+  if(cmd!=='leave')change=advance(st,now)||change;
   if(!['state','join'].includes(cmd)){const a=act(st,p,cmd,body,now);change=change||a[0];message=a[1];}
   if(change){
    if(!await store.save(st.code,row.version,st))continue;
   }
+  if(cmd==='leave')return json(200,{code:st.code,left:true});
   const response={...send(st,p.seat,now,message),serverSentAt:Date.now(),version:row.version+(change?1:0)};if(cmd==='join')response.key=p.key;return json(200,response);
- }return json(409,{error:'Room is busy. Try again.'});
+ }return json(409,{error:'Room is busy. Try again.',reason:'room_busy'});
  }catch{return json(503,{error:'Room service is unavailable. Try again in a moment.'});}
 }

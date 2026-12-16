@@ -127,3 +127,17 @@ html::backdrop{background:#0b1c1a}
 .team-card li{font-size:.86rem;margin:.16rem 0;overflow-wrap:anywhere}
 .team-card button{width:100%;min-height:44px;font-size:.83rem;padding:.35rem}
 .room-setup #lobby-action-status{min-height:1.35em}
+
+#room-customizer{margin-top:.75rem}
+#room-customizer .customizer{margin:0}
+#save-room-look button{min-height:44px}
+#room-look-status{font-size:.86rem;margin:.5rem 0 0}
+#room-look-status:empty{display:none}
+.connection-note{margin:.55rem auto;padding:.55rem .85rem;border:1px solid #f2c56988;background:#292318;color:#ffe0a2;border-radius:.6rem;font-size:.86rem;text-align:center}
+.match-connection{position:absolute;z-index:7;left:50%;top:max(68px,13%);transform:translateX(-50%);width:max-content;max-width:90%;pointer-events:none}
+.choose-rooms-label{margin-bottom:.45rem}
+.room-exit-actions{gap:.5rem}
+#leave-room-dialog{max-width:min(91vw,28rem);box-sizing:border-box;color:#f7fbf2;background:#162721;border:1px solid #6c9884;border-radius:.85rem;padding:1rem}
+#leave-room-dialog::backdrop{background:#060e0bd9}
+#leave-room-dialog h2{margin-top:0}
+#leave-room-status:empty{display:none}

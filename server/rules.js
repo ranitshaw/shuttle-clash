@@ -27,7 +27,8 @@ function playerAt(p,now){
  return {x:clamp(p.x+m.dx*elapsed*4.65*sign,-2.6,2.6),z:sign*clamp(p.z*sign+m.dz*elapsed*4.65,-5.9,-1.28)};
 }
 function settlePlayer(p,now){Object.assign(p,playerAt(p,now));p.motion=null;}
-function send(state,id,now,message){return {serverTime:now,code:state.code,you:id,moveSeq:state.players.find(p=>p.seat===id)?.lastStream??0,players:state.players.map(({seat,team,x,z,avatar,paused,motion,name})=>({seat,team,x,z,name:cleanPlayerName(name),avatar:cleanAvatar(avatar),paused:!!paused,motion:motion??null})),phase:state.phase,round:state.round||0,flight:state.flight,score:state.score,server:state.server,winner:state.winner,locked:!!state.locked,notice:state.notice,message};}
+const hostOf=state=>state.hostSeat??0;
+function send(state,id,now,message){return {serverTime:now,code:state.code,you:id,hostSeat:hostOf(state),moveSeq:state.players.find(p=>p.seat===id)?.lastStream??0,players:state.players.map(({seat,team,x,z,avatar,paused,motion,name})=>({seat,team,x,z,name:cleanPlayerName(name),avatar:cleanAvatar(avatar),paused:!!paused,motion:motion??null})),phase:state.phase,round:state.round||0,flight:state.flight,score:state.score,server:state.server,winner:state.winner,locked:!!state.locked,notice:state.notice,message};}
 const receiving=(state,team)=>state.players.filter(p=>p.team===team);
 function selectServer(st,team){
  const active=receiving(st,team).filter(p=>!p.paused);
@@ -103,8 +104,13 @@ function advance(st,now){
 function act(st,p,cmd,body,now){
  if(cmd==='lobby'){
   if(st.phase!=='lobby')return [false,'The match has started. Lobby settings are locked.'];
-  const changeTeam=Object.hasOwn(body,'team'),changeName=Object.hasOwn(body,'name');
-  if(changeTeam===changeName)return [false,'Choose one lobby setting to update.'];
+  const changeTeam=Object.hasOwn(body,'team'),changeName=Object.hasOwn(body,'name'),changeLook=Object.hasOwn(body,'avatar');
+  if(Number(changeTeam)+Number(changeName)+Number(changeLook)!==1)return [false,'Choose one lobby setting to update.'];
+  if(changeLook){
+   const avatar=cleanAvatar(body.avatar);
+   if(Object.keys(avatar).every(key=>cleanAvatar(p.avatar)[key]===avatar[key]))return [false];
+   p.avatar=avatar;return [true];
+  }
   if(changeTeam){
    if(body.team!==0&&body.team!==1)return [false,'Choose Jade or Ember.'];
    if(p.team===body.team)return [false];
@@ -116,8 +122,20 @@ function act(st,p,cmd,body,now){
   if(name===p.name)return [false];
   p.name=name;return [true];
  }
+ if(cmd==='leave'){
+  st.players=st.players.filter(player=>player!==p);
+  if(!st.players.length){st.closed=true;return [true];}
+  if(hostOf(st)===p.seat)st.hostSeat=st.players[0].seat;
+  if(st.phase==='lobby'){placeTeams(st);return [true];}
+  if(['serve','rally'].includes(st.phase)){
+   if(!receiving(st,p.team).length){
+    st.phase='done';st.winner=1-p.team;st.flight=null;st.server=null;st.notice='Match ended · the other team wins by forfeit.';
+   }else if(st.server===p.seat){st.server=selectServer(st,p.team);}
+  }
+  return [true];
+ }
  if(cmd==='lock'){
-  if(p.seat!==0||st.phase!=='lobby')return [false,'Only the host can lock the lobby.'];
+  if(p.seat!==hostOf(st)||st.phase!=='lobby')return [false,'Only the host can lock the lobby.'];
   st.locked=!st.locked;return [true];
  }
  if(cmd==='pause'){
@@ -129,7 +147,7 @@ function act(st,p,cmd,body,now){
  }
  if(p.paused&&['move','swing'].includes(cmd))return [false,'Resume to play.'];
  if(cmd==='start'){
-  if(p.seat!==0)return [false,'Only the host starts the match.'];
+  if(p.seat!==hostOf(st))return [false,'Only the host starts the match.'];
   if(!['lobby','done'].includes(st.phase))return [false,'The match is already running.'];
   if(st.players.length<2)return [false,'Invite at least one friend first.'];
   if(!receiving(st,0).length||!receiving(st,1).length)return [false,'Put at least one player on each team.'];

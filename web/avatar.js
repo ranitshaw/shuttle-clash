@@ -69,6 +69,9 @@ const avatars=(()=>{
   try{const a=JSON.parse(localStorage.getItem('shuttle-avatar'));return {...cleanAvatar(a),gender:['none','woman','man','nonbinary'].includes(a?.gender)?a.gender:'none'};}catch{return {...avatarDefaults,gender:'none'};}
  }
  const profile=load();
+ let repaint=()=>{};
+ function useLook(look){Object.assign(profile,cleanAvatar(look));for(const field of document.querySelectorAll('[data-avatar]'))field.value=profile[field.dataset.avatar];repaint();}
+
  function init(){
   const preview=document.getElementById('avatar-preview'),ctx=preview.getContext('2d'),caption=document.getElementById('avatar-caption');
   const gender={none:'Not specified',woman:'Woman',man:'Man',nonbinary:'Nonbinary'};
@@ -81,8 +84,8 @@ const avatars=(()=>{
    const key=field.dataset.avatar;field.value=profile[key];
    field.addEventListener('change',()=>{profile[key]=field.value;try{localStorage.setItem('shuttle-avatar',JSON.stringify(profile));}catch{}paint();});
   }
-  paint();
+  repaint=paint;paint();
  }
  init();
- return {profile,look:()=>cleanAvatar(profile),draw,palette};
+ return {profile,look:()=>cleanAvatar(profile),useLook,draw,palette};
 })();
