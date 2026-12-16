@@ -11,9 +11,9 @@ const tag=new URLSearchParams(location.hash.slice(1)),deviceHost=tag.get('seat')
 const privateHost=deviceHost&&/^[a-f0-9]{32}$/.test(deviceHost)&&roomQuery&&/^[A-HJ-KM-NP-Z2-9]{8}$/.test(roomQuery)?{code:roomQuery,key:deviceHost}:null;
 if(tag.has('seat')||tag.has('host'))history.replaceState(null,'',location.pathname+location.search);
 const tabSeat='shuttle-seat',lastSeat='shuttle-last-seat',byRoom='shuttle-seats-by-room';
-let lastVersion=-1,bestTransit=Infinity;
+let lastVersion=-1,bestTransit=Infinity,lastGoodRoomAt=0;
 function status(x){say(by('status'),x);}
-function validSeat(v){return v&&/^[A-HJ-KM-NP-Z2-9]{8}$/.test(v.code)&&/^[a-f0-9]{32}$/.test(v.key)&&(!v.savedAt||Date.now()-v.savedAt<2*60*60*1000)?v:null;}
+function validSeat(v){return v&&/^[A-HJ-KM-NP-Z2-9]{8}$/.test(v.code)&&/^[a-f0-9]{32}$/.test(v.key)&&(v.expiresAt>0?Date.now()<v.expiresAt:!v.savedAt||Date.now()-v.savedAt<2*60*60*1000)?v:null;}
 function readSeat(store,key){try{return validSeat(JSON.parse(store.getItem(key)));}catch{return null;}}
 function roomSeats(){try{return Object.fromEntries(Object.entries(JSON.parse(localStorage.getItem(byRoom))||{}).filter(([,v])=>validSeat(v)));}catch{return {};}}
 function seatFor(code){
@@ -24,7 +24,7 @@ function seatFor(code){
  return list.find(v=>v.isHost??v.seat===0)||list[0]||null;
 }
 function rememberSeat(v,fromLobby=false){
- if(!v)return;const entry={code:v.code,key:v.key,seat:v.seat,isHost:v.isHost??v.seat===0,savedAt:v.savedAt||Date.now(),fromLobby};
+ if(!v)return;const entry={code:v.code,key:v.key,seat:v.seat,isHost:v.isHost??v.seat===0,savedAt:v.savedAt||Date.now(),expiresAt:v.expiresAt||0,fromLobby};
  try{if(fromLobby)sessionStorage.removeItem(tabSeat);else sessionStorage.setItem(tabSeat,JSON.stringify(entry));}catch{}
  try{
   localStorage.setItem(lastSeat,JSON.stringify(entry));
@@ -40,7 +40,7 @@ function forgetSeat(v){
 }
 function updateRejoin(){by('rejoin').hidden=!(roomQuery?seatFor(roomQuery)||readSeat(localStorage,lastSeat):readSeat(localStorage,lastSeat));}
 async function api(cmd,extra={}){
- const sent=Date.now(),seq=++sequence,gen=generation,res=await fetch('/api/'+cmd,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...session,...extra}),signal:typeof AbortSignal.timeout==='function'?AbortSignal.timeout(4500):undefined});
+ const sent=Date.now(),seq=++sequence,gen=generation,res=await fetch('/api/'+cmd,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...session,...extra}),signal:typeof AbortSignal.timeout==='function'?AbortSignal.timeout(roomRequestLimit(cmd)):undefined});
  const val=await res.json().catch(()=>null);
  if(gen!==generation)return;
  if(res.ok&&cmd==='leave'&&val?.left===true&&val.code===session?.code)return val;
@@ -51,9 +51,14 @@ async function api(cmd,extra={}){
   throw error;
  }
  if(session&&val.code!==session.code)return;
- if(cmd==='create'||cmd==='join'){session={code:val.code,key:val.key,seat:val.you,isHost:val.you===(val.hostSeat??0),savedAt:Date.now()};rememberSeat(session);lastReq=0;lastVersion=-1;bestTransit=Infinity;}
+ if(cmd==='create'||cmd==='join'){session={code:val.code,key:val.key,seat:val.you,isHost:val.you===(val.hostSeat??0),savedAt:Date.now(),expiresAt:val.expiresAt||0};rememberSeat(session);lastReq=0;lastVersion=-1;bestTransit=Infinity;}
+ lastGoodRoomAt=performance.now();
  const version=Number.isSafeInteger(val.version)?val.version:0;
  if(version>lastVersion||(version===lastVersion&&seq>=lastReq)){
+  if(state&&state.round!==val.round){visuals.clear();predicted=null;pendingStop=null;cam=null;}
+  if(session&&Number.isFinite(val.expiresAt)&&val.expiresAt>0&&session.expiresAt!==val.expiresAt){
+   session={...session,expiresAt:val.expiresAt};rememberSeat(session);
+  }
   lastReq=seq;lastVersion=version;if(Number.isSafeInteger(val.moveSeq)){moveSeq=Math.max(moveSeq,val.moveSeq);if(pendingStop&&val.moveSeq>=pendingStop.seq)pendingStop=null;}
   if(state&&(state.phase!==val.phase||state.round!==val.round||state.flight?.start!==val.flight?.start))notice='';
   if(state?.flight&&val.flight&&state.flight.team!==val.flight.team&&val.flight.seat===val.you){anim=performance.now();notice=val.notice||'';}
@@ -74,12 +79,13 @@ function connectionMessage(message=''){
 }
 function markInterrupted(){
  if(reconnecting)return;
- reconnecting=true;queuedMotion=null;stopSteer();stopLook();predicted=null;pendingStop=null;
+ reconnecting=true;queuedMotion=null;queuedStop=null;stopSteer();stopLook();predicted=null;pendingStop=null;
  connectionMessage(navigator.onLine===false?'You’re offline. Your seat is saved.':'Reconnecting… your seat is saved.');
 }
 function networkFailure(e){
  if(e?.reason==='room_expired'||e?.reason==='seat_missing'){leave(e.message,true);return;}
- markInterrupted();link.resume();
+ if(roomNeedsRecovery({offline:navigator.onLine===false,sinceFresh:performance.now()-lastGoodRoomAt}))markInterrupted();
+ link.resume();
 }
 const link=roomConnection({
  read:()=>api('state'),
@@ -87,7 +93,7 @@ const link=roomConnection({
  eligible:()=>!!session&&!solo&&!document.hidden&&navigator.onLine!==false,
  onSuccess(val,recovered){
   if(!val||!session)return;
-  if(reconnecting||recovered){predicted=null;pendingStop=null;cam=null;bestTransit=Infinity;}
+  if(reconnecting){predicted=cam?{x:cam.x,z:cam.z}:null;pendingStop=null;bestTransit=Infinity;}
   const isHost=val.you===(val.hostSeat??0),changed=session.seat!==val.you||session.isHost!==isHost;
   if(changed)session={...session,seat:val.you,isHost};
   if(reconnecting||recovered||changed)rememberSeat(session);
@@ -96,13 +102,13 @@ const link=roomConnection({
  },
  onFailure(e,failures){
   if(e?.reason==='room_expired'||e?.reason==='seat_missing'){leave(e.message,true);return;}
-  if(failures>=2||reconnecting)markInterrupted();
+  if(roomNeedsRecovery({failures,sinceFresh:performance.now()-lastGoodRoomAt,offline:navigator.onLine===false}))markInterrupted();
  }
 });
 function watch(){link.start();}
 function reconnect(saved){
  if(!saved||busy||session)return;
- generation++;predicted=null;session=saved;state=null;lastVersion=-1;lastReq=0;bestTransit=Infinity;
+ generation++;predicted=null;lastGoodRoomAt=performance.now();session=saved;state=null;lastVersion=-1;lastReq=0;bestTransit=Infinity;
  markInterrupted();watch();
 }
 function enter(cmd,code){
@@ -420,7 +426,7 @@ function stopSteer(event){
  joystick.removeAttribute('data-held');thumb.style.transform='';floating.hidden=true;floating.removeAttribute('data-held');floatingThumb.style.transform='';
  if(captured!==null&&host?.hasPointerCapture(captured))host.releasePointerCapture(captured);
 }
-let motionWriter=null,queuedMotion=null;
+let motionWriter=null,queuedMotion=null,stopWriter=null,queuedStop=null;
 function sendDirection(dx,dz){
  if(!session||solo||reconnecting)return;
  moveSeq=Math.max(moveSeq+1,Date.now()*1000);
@@ -431,18 +437,31 @@ async function writeMotion(){
  const body=queuedMotion;if(!body||reconnecting||body.gen!==generation)return;
  queuedMotion=null;const {gen,...packet}=body;motionWriter=body;
  try{await api('move',packet);}
- catch(e){if(gen===generation){queuedMotion=null;networkFailure(e);}}
+ catch(e){if(gen===generation)networkFailure(e);}
  finally{if(motionWriter===body){motionWriter=null;if(queuedMotion)void writeMotion();}}
 }
 function sendStop(){
- sendDirection(0,0);pendingStop={seq:moveSeq,until:performance.now()+620};
+ if(!session||solo||reconnecting)return;
+ moveSeq=Math.max(moveSeq+1,Date.now()*1000);
+ // Let a release overtake a delayed direction request. Ordered seqs mean the
+ // server will reject that older direction even if it arrives after the stop.
+ queuedMotion=null;queuedStop={stream:true,seq:moveSeq,dx:0,dz:0,gen:generation};
+ pendingStop={seq:moveSeq,until:performance.now()+930};
+ if(!stopWriter||stopWriter.gen!==generation)void writeStop();
+}
+async function writeStop(){
+ const body=queuedStop;if(!body||reconnecting||body.gen!==generation)return;
+ queuedStop=null;const {gen,...packet}=body;stopWriter=body;
+ try{await api('move',packet);}
+ catch(e){if(gen===generation)networkFailure(e);}
+ finally{if(stopWriter===body){stopWriter=null;if(queuedStop)void writeStop();}}
 }
 function sendSteer(){
  if(solo||reconnecting||(finger===null&&moveKeys.size===0)||!session)return;
  const now=performance.now(),{x:dx,z:dz}=ShuttleMotion.direction(steerX,steerZ,shownYaw),intensity=Math.hypot(dx,dz);
  if(intensity<.035){if(streaming){sendStop();streaming=false;lastSteerX=lastSteerZ=0;}return;}
  const changed=Math.hypot(dx-lastSteerX,dz-lastSteerZ)>.16;
- if(streaming&&now-steerAt<(changed?80:190))return;
+ if(streaming&&now-steerAt<(changed?95:250))return;
  steerAt=now;streaming=true;pendingStop=null;lastSteerX=dx;lastSteerZ=dz;sendDirection(dx,dz);
 }
 function steer(event){
@@ -518,7 +537,7 @@ function draw(t){
  const fresh=!cam;
  const canMove=['serve','rally'].includes(state.phase);
  const moving=canMove&&(finger!==null||moveKeys.size>0)&&Math.hypot(steerX,steerZ)>.035&&!me.paused&&!localPause&&!soloPaused;
- const glide=1-Math.exp(-dt*16),turn=reduceMotion.matches?1:1-Math.exp(-dt*(lookPointer!==null?43:29));
+ const turn=reduceMotion.matches?1:1-Math.exp(-dt*(lookPointer!==null?43:29));
  const renderTime=Date.now()+offset,current=solo?me:soloRules.playerAt(me,renderTime);
  if(fresh){cam={x:current.x,z:current.z};predicted=null;pendingStop=null;travel=0;}
  const stopInFlight=!moving&&pendingStop&&t<pendingStop.until;
@@ -578,7 +597,9 @@ function draw(t){
  };
  function person(p){
   const v=visuals.get(p.seat)??{x:p.x,z:p.z,step:0,pace:0};
-  const projected=solo?p:soloRules.playerAt(p,renderTime);const dx=(projected.x-v.x)*glide,dz=(projected.z-v.z)*glide;v.x+=dx;v.z+=dz;
+  const projected=solo?p:soloRules.playerAt(p,renderTime-55);
+  const point=ShuttleMotion.remote(v,projected,dt),dx=point.x-v.x,dz=point.z-v.z;
+  v.x=point.x;v.z=point.z;
   const pace=Math.hypot(dx,dz)/dt;v.pace+=(Math.min(1,pace/2.5)-v.pace)*turn;v.step+=Math.min(18,pace*5)*dt;visuals.set(p.seat,v);
   const feet=project(v.x,0,v.z);if(!feet)return;
   const shadow=(r,d,col)=>polygon(Array.from({length:14},(_,i)=>{const a=i*Math.PI/7;return [v.x+Math.cos(a)*r,0,v.z+Math.sin(a)*d];}),col);

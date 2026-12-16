@@ -23,7 +23,7 @@ function nextTeam(st){
 function playerAt(p,now){
  const m=p.motion,sign=p.team===0?1:-1;
  if(!m)return {x:p.x,z:p.z};
- const elapsed=clamp((Math.min(now,m.until)-m.at)/1000,0,.62);
+ const elapsed=clamp((Math.min(now,m.until)-m.at)/1000,0,.86);
  return {x:clamp(p.x+m.dx*elapsed*4.65*sign,-2.6,2.6),z:sign*clamp(p.z*sign+m.dz*elapsed*4.65,-5.9,-1.28)};
 }
 function settlePlayer(p,now){Object.assign(p,playerAt(p,now));p.motion=null;}
@@ -164,7 +164,7 @@ function act(st,p,cmd,body,now){
    const directional=magnitude>.035;
    if(directional&&now-(p.lastMove??0)<55)return [false];
    settlePlayer(p,now);p.lastStream=seq;p.lastMove=now;
-   if(directional){const scale=Math.max(1,magnitude);p.motion={dx:dx/scale,dz:dz/scale,at:now,until:now+590};}
+   if(directional){const scale=Math.max(1,magnitude);p.motion={dx:dx/scale,dz:dz/scale,at:now,until:now+820};}
    return [true];
   }
   if(magnitude<.07||now-p.lastMove<125||!['rally','serve'].includes(st.phase))return [false];

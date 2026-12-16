@@ -20,6 +20,14 @@ const ShuttleMotion=(()=>{
   if(running&&dist>1.08){const drift=Math.hypot(x-actual.x,z-actual.z);if(drift>1.08){x=actual.x+(x-actual.x)*1.08/drift;z=actual.z+(z-actual.z)*1.08/drift;}}
   return {x:clamp(x,-2.6,2.6),z:sign*clamp(z*sign,-5.9,-1.28)};
  }
- return {direction,step};
+ function remote(previous,target,dt){
+  previous??=target;
+  const elapsed=clamp(dt,0,.065),dx=target.x-previous.x,dz=target.z-previous.z;
+  const dist=Math.hypot(dx,dz);
+  if(dist<.005)return {x:target.x,z:target.z};
+  const scale=Math.min(1-Math.exp(-elapsed*15),6.1*elapsed/dist);
+  return {x:previous.x+dx*scale,z:previous.z+dz*scale};
+ }
+ return {direction,step,remote};
 })();
 if(typeof module!=='undefined')module.exports=ShuttleMotion;

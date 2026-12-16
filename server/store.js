@@ -30,12 +30,12 @@ export function supabaseStore(url, key, transport = fetch) {
       return (await r.json()).length === 1;
     },
     async get(code, now) {
-      const r = await request('GET', { select: 'version,data', code: 'eq.' + code, expires: 'gt.' + now, limit: '1' });
+      const r = await request('GET', { select: 'version,expires,data', code: 'eq.' + code, expires: 'gt.' + now, limit: '1' });
       return (await r.json())[0] ?? null;
     },
-    async save(code, version, data) {
+    async save(code, version, data, expires) {
       const r = await request('PATCH', { code: 'eq.' + code, version: 'eq.' + version, select: 'code' },
-        { data, version: version + 1 }, 'return=representation');
+        { data, version: version + 1, ...(Number.isSafeInteger(expires)?{expires}:{}) }, 'return=representation');
       return (await r.json()).length === 1;
     },
   };

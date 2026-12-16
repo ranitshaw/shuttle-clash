@@ -8,7 +8,7 @@ const store = {
  async count(now){return [...rooms.values()].filter(v=>v.expires>now).length;},
  async insert(code,expires,data){if(rooms.has(code))return false;rooms.set(code,{expires,version:0,data:structuredClone(data)});return true;},
  async get(code,now){const r=rooms.get(code);return r&&r.expires>now?structuredClone(r):null;},
- async save(code,version,data){const r=rooms.get(code);if(!r||r.version!==version)return false;r.data=structuredClone(data);r.version++;return true;},
+ async save(code,version,data,expires){const r=rooms.get(code);if(!r||r.version!==version)return false;r.data=structuredClone(data);if(Number.isSafeInteger(expires))r.expires=expires;r.version++;return true;},
 };
 const port=Number(process.env.PORT||3000);
 const files={'/':'index.html','/style.css':'style.css','/avatar.js':'avatar.js','/court.js':'court.js','/motion.js':'motion.js','/arena-art.js':'arena-art.js','/layout.js':'layout.js','/profile.js':'profile.js','/install.js':'install.js','/sw.js':'sw.js','/manifest.webmanifest':'manifest.webmanifest','/icon-192.png':'icon-192.png','/icon-512.png':'icon-512.png'};

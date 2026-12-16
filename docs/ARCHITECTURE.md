@@ -13,7 +13,7 @@ Shuttle Clash uses plain JavaScript in the browser and shares its match rules be
 ## An online rally
 
 1. The host shares a room code. Each browser receives a separate seat token when it joins.
-2. While a player holds a movement control, the browser updates its view immediately and sends direction updates. The server orders updates so a delayed packet cannot restart motion after a stop.
+2. While a player holds a movement control, the browser updates its view immediately and sends direction updates. Movement packets are coalesced to the latest direction. A stop can overtake a delayed direction request, and the server orders updates so that old packets cannot restart motion. Other players ease toward the latest server position instead of snapping to it.
 3. The server decides whether a swing connected and assigns points. Browsers poll the same room state to display the shuttle and score.
 4. Rejoining through the same browser restores the saved seat while the room is active. A private rejoin link is a credential for that seat, not a general invite.
 

@@ -32,4 +32,11 @@ function roomConnection({read,onSuccess,onFailure,eligible,phase,setTimer=setTim
  function suspend(){cancel();}
  return {start,stop,resume,suspend};
 }
-export {roomDelay,roomConnection};
+// A missing input ack is not a disconnected player if snapshots still arrive.
+function roomNeedsRecovery({offline=false,failures=0,sinceFresh=0}={}){
+ return offline||failures>=2&&sinceFresh>=2200||sinceFresh>=4200;
+}
+function roomRequestLimit(command){
+ return command==='move'?2600:command==='state'?5700:7400;
+}
+export {roomDelay,roomConnection,roomNeedsRecovery,roomRequestLimit};
