@@ -10,7 +10,7 @@
 
 ## Play a match
 
-1. Choose **Solo Play** or **Create private room**. For multiplayer, copy the invite, wait for 2–4 players, then start the match. Lock the room to prevent new joins. If you return in the same browser, use **Rejoin last room** to restore your existing seat before the room expires. To switch browsers, copy your private rejoin link under **Keep my seat** (or in in-game **Controls**) and only open it yourself; friends should use the ordinary invitation.
+1. Choose **Solo Play** or **Create private room**. For multiplayer, enter a display name, create or join a room, and choose **Jade** or **Ember** in the lobby. Teams hold two players each, and the host can start once both teams have at least one player. You can change your own name or team before the match starts. Copy the invite to bring friends in. Lock the room to prevent new joins. If you return in the same browser, use **Rejoin last room** to restore your existing seat before the room expires. To switch browsers, copy your private rejoin link under **Keep my seat** (or in in-game **Controls**) and only open it yourself; friends should use the ordinary invitation.
 2. Turn your phone sideways. Drag on the left half to move and swipe the right half to look. Double-tap the look side to face the net again. On a computer, use **WASD** or the **arrow keys** to move.
 3. Tap the racket button to serve, then follow the gold landing ring. Swing when it turns green. A short early tap is buffered; better contact produces a smash. On a keyboard, **Space** swings.
 4. First to **7** wins. Pause freezes a solo match; in multiplayer it pauses only your controls and the remaining players can keep playing.
@@ -83,7 +83,7 @@ Set up your own Supabase project and change the Vercel function region if your d
 
 ## Privacy and current limits
 
-- The lobby is public. Matches aren't listed; share the room code only with your players. A code is an invitation, not an identity.
+- The lobby is public. Matches aren't listed; share the room code only with your players. A code is an invitation, not an identity. Display names are visible to other players in the room; use a nickname if you prefer.
 - Rooms expire after two hours. The server only exposes the current player's own seat token; tokens and room responses are not cached by the app.
 - Match history is local to this browser. There is no account sync, shared leaderboard, chat, or voice.
 - This is a casual browser game. Online matches depend on the connection, and mobile browsers can restrict fullscreen or installation.

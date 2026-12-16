@@ -79,7 +79,7 @@ function enter(cmd,code){
  if(busy)return;
  const known=code?seatFor(code):null;
  if(cmd==='join'&&known?.code===code){reconnect(known);return;}
- busy=true;status('Connecting…');api(cmd,{...(code?{code}:{}),avatar:avatars.look()}).then(()=>{status('');watch();}).catch(e=>status(e.message)).finally(()=>busy=false);
+ busy=true;status('Connecting…');api(cmd,{...(code?{code}:{}),avatar:avatars.look(),name:by('player-name').value}).then(v=>{if(!v)return;window.shuttleProfile?.saveName(v.players.find(p=>p.seat===v.you)?.name||'');status('');watch();}).catch(e=>status(e.message)).finally(()=>busy=false);
 }
 function stageRecord(){
  if(state?.phase!=='done')return;const me=state.players.find(p=>p.seat===state.you);
@@ -136,18 +136,53 @@ function leave(msg='',forget=false){
  clearInterval(poll);stopSteer();session=null;state=null;cam=null;notice='';lastVersion=-1;lastReq=0;
  document.body.classList.remove('match-open');by('arena').hidden=true;by('lobby').hidden=false;by('waiting').hidden=true;by('entry').hidden=false;status(msg);updateRejoin();
 }
-let rosterSignature='';
+let rosterSignature='',lobbyBusy=false;
+const displayName=p=>p.name||'Player '+(p.seat+1);
+async function updateLobby(extra){
+ if(lobbyBusy||!session||state?.phase!=='lobby')return;
+ lobbyBusy=true;paint();say(by('lobby-action-status'),'');
+ try{
+  const val=await api('lobby',extra);
+  if(!val)return;
+  const current=val.players.find(p=>p.seat===val.you);
+  if(val.message){say(by('lobby-action-status'),val.message);return;}
+  if('name' in extra){by('room-name').value=current.name;window.shuttleProfile?.saveName(current.name);say(by('lobby-action-status'),'Name updated for this room.');}
+  else say(by('lobby-action-status'),'You’re on '+team[current.team]+'.');
+ }catch(e){say(by('lobby-action-status'),e.message);}
+ finally{lobbyBusy=false;if(state?.phase==='lobby')paint();}
+}
+by('room-name-form').onsubmit=e=>{e.preventDefault();void updateLobby({name:by('room-name').value});};
+for(const [i,id] of ['choose-jade','choose-ember'].entries())by(id).onclick=()=>void updateLobby({team:i});
 function say(el,text){const str=String(text);if(el.textContent!==str)el.textContent=str;}
 function paint(){
  const inCourt=state.phase!=='lobby',me=state.players.find(p=>p.seat===state.you),host=me.seat===0;
  document.body.classList.toggle('match-open',inCourt);by('lobby').hidden=inCourt;by('arena').hidden=!inCourt;by('waiting').hidden=inCourt;by('entry').hidden=true;
  if(!inCourt){
-  say(by('room-code'),state.code);by('host-options').hidden=false;by('lock').hidden=!host;say(by('lock'),state.locked?'Unlock room':'Lock room');by('start').hidden=!host;by('start').disabled=state.players.length<2;
-  const signature=state.players.map(p=>p.seat).join(',')+'|'+me.seat;
-  if(signature!==rosterSignature){rosterSignature=signature;by('roster').replaceChildren(...state.players.map(p=>{const li=document.createElement('li');li.textContent=team[p.team]+' · Player '+(p.seat+1)+(p.seat===me.seat?' (you)':'');return li;}));}
-  say(by('lobby-hint'),state.locked?'Room locked. No new players can join.':host?'Start with 2–4 players. Players join alternating teams.':'Waiting for the host to start.');
+  say(by('room-code'),state.code);by('host-options').hidden=false;by('lock').hidden=!host;say(by('lock'),state.locked?'Unlock room':'Lock room');by('start').hidden=!host;
+  const sides=team.map((_,i)=>state.players.filter(p=>p.team===i)),ready=sides.every(players=>players.length>0);
+  by('start').disabled=!ready;
+  const identity=state.code+':'+me.seat,field=by('room-name');
+  if(field.dataset.identity!==identity){
+   field.dataset.identity=identity;
+   field.value=me.name||by('player-name').value;
+   say(by('lobby-action-status'),'');
+  }
+  const signature=JSON.stringify([identity,state.players.map(p=>[p.seat,p.team,p.name])]);
+  for(const [i,id] of ['jade','ember'].entries()){
+   const side=sides[i],chosen=i===me.team,full=side.length>=2,button=by('choose-'+id);
+   say(by(id+'-count'),side.length+'/2');
+   button.disabled=chosen||full||lobbyBusy;
+   button.setAttribute('aria-pressed',String(chosen));
+   say(button,chosen?'Your team':full?'Team full':'Join '+team[i]);
+   if(signature!==rosterSignature){
+    const names=side.map(p=>displayName(p)+(p.seat===me.seat?' (you)':'')+(p.seat===0?' · Host':''));
+    by(id+'-roster').replaceChildren(...(names.length?names:['Open spots']).map(name=>{const li=document.createElement('li');li.textContent=name;return li;}));
+   }
+  }
+  rosterSignature=signature;
+  say(by('lobby-hint'),(state.locked?'Room locked to new players. ':'')+(!ready?'At least one player is needed on each team.':host?'Teams ready. Start when everyone is set.':'Waiting for the host to start.'));
  }
- ArenaArt.score(state.score,controlData.crowd);say(by('jade'),state.score[0]);say(by('ember'),state.score[1]);say(by('opponent-name'),solo?'CPU':'EMBER');say(by('who'),solo?'SOLO · '+solo.difficulty.toUpperCase():team[me.team]+' · Player '+(me.seat+1));
+ ArenaArt.score(state.score,controlData.crowd);say(by('jade'),state.score[0]);say(by('ember'),state.score[1]);say(by('opponent-name'),solo?'CPU':'EMBER');say(by('who'),solo?'SOLO · '+solo.difficulty.toUpperCase():team[me.team]+' · '+displayName(me));
  const isPaused=inCourt&&state.phase!=='done'&&(solo?localPause:me.paused);
  const pauseCard=by('pause-card'),wasOpen=!pauseCard.hidden;pauseCard.hidden=!isPaused;
  by('pause-match').setAttribute('aria-pressed',String(!!isPaused));

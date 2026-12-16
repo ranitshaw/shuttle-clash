@@ -28,5 +28,6 @@
   show(p);
  });
  window.addEventListener('storage',e=>{if(e.key===key)show(read());});
+ window.shuttleProfile={saveName(value){const p=read();const name=cleanName(value);if(name){p.name=name;save(p);by('player-name').value=name;show(p);}}};
  const current=read();by('player-name').value=current.name;show(current);stageRecord();
 })();
