@@ -28,7 +28,7 @@ function playerAt(p,now){
 }
 function settlePlayer(p,now){Object.assign(p,playerAt(p,now));p.motion=null;}
 const hostOf=state=>state.hostSeat??0;
-function send(state,id,now,message){return {serverTime:now,code:state.code,you:id,hostSeat:hostOf(state),moveSeq:state.players.find(p=>p.seat===id)?.lastStream??0,players:state.players.map(({seat,team,x,z,avatar,paused,motion,name})=>({seat,team,x,z,name:cleanPlayerName(name),avatar:cleanAvatar(avatar),paused:!!paused,motion:motion??null})),phase:state.phase,round:state.round||0,flight:state.flight,score:state.score,server:state.server,winner:state.winner,locked:!!state.locked,notice:state.notice,message};}
+function send(state,id,now,message){return {serverTime:now,code:state.code,you:id,hostSeat:hostOf(state),moveSeq:state.players.find(p=>p.seat===id)?.lastStream??0,swingSeq:state.players.find(p=>p.seat===id)?.lastSwingSeq??0,players:state.players.map(({seat,team,x,z,avatar,paused,motion,name})=>({seat,team,x,z,name:cleanPlayerName(name),avatar:cleanAvatar(avatar),paused:!!paused,motion:motion??null})),phase:state.phase,round:state.round||0,flight:state.flight,score:state.score,server:state.server,winner:state.winner,locked:!!state.locked,notice:state.notice,message};}
 const receiving=(state,team)=>state.players.filter(p=>p.team===team);
 function selectServer(st,team){
  const active=receiving(st,team).filter(p=>!p.paused);
@@ -177,13 +177,19 @@ function act(st,p,cmd,body,now){
   // Ignore delayed taps meant for a previous flight or match. Legacy clients may omit these fields.
   if(!soloLevel(st)&&(body.round!==undefined&&body.round!==(st.round??0)||
     body.flight!==undefined&&body.flight!==(st.flight?.start??null)))return [false,'That shot has already ended.'];
-  if(st.phase==='serve'&&p.seat===st.server){serve(st,p,now,aim);return [true];}
+  const tagged=!soloLevel(st)&&body.swingSeq!==undefined;
+  if(tagged&&(!Number.isSafeInteger(body.swingSeq)||body.swingSeq<=0||
+   body.round!==(st.round??0)||body.flight!==(st.flight?.start??null)||
+   !Array.isArray(body.score)||body.score.length!==2||body.score.some((n,i)=>n!==st.score[i])))return [false,'That shot has already ended.'];
+  if(tagged&&body.swingSeq<=(p.lastSwingSeq??0))return [false];
+  function accepted(message){if(tagged)p.lastSwingSeq=body.swingSeq;return [true,message];}
+  if(st.phase==='serve'&&p.seat===st.server){serve(st,p,now,aim);return accepted();}
   if(st.phase!=='rally'||st.flight.team===p.team)return [false,'Wait for the other team’s shot.'];
   const timing=hitInfo(st,p,now-55);
-  if(timing?.can){returnShot(st,p,now,aim,timing);return [true,st.notice];}
+  if(timing?.can){returnShot(st,p,now,aim,timing);return accepted(st.notice);}
   const f=st.flight,limits=timingFor(st,p),buffer=limits.buffer,first=f.start+(f.end-f.start)*limits.window;
   if(!(soloLevel(st)&&p.seat===1)&&timing&&now+buffer>=first&&now<f.end-85){
-   p.pendingReturn={flight:f.start,until:now+buffer,at:now,aim};return [true,'Early tap queued · stay near the shuttle'];
+   p.pendingReturn={flight:f.start,until:now+buffer,at:now,aim};return accepted('Early tap queued · stay near the shuttle');
   }
   return [false,timing?.shot.u>=limits.window?'Move closer to the landing ring.':'Wait for the shuttle to cross the net.'];
  }

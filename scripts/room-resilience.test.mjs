@@ -72,3 +72,13 @@ test('a competing room write does not fail state refresh or return speculative r
  assert.equal(snapshot.version,1);assert.equal(snapshot.expiresAt,expires);
  assert.deepEqual(snapshot.score,[0,0]);assert.equal(snapshot.phase,'serve');
 });
+
+test('a retried racket tap cannot swing twice or spill over into the next point',async()=>{
+ const r=room('serve',Date.now()+7200000);
+ const packet={round:0,flight:null,score:[0,0],swingSeq:101,aim:1};
+ const first=await r.post('swing',packet);assert.equal(first.phase,'rally');assert.equal(first.swingSeq,101);
+ const retry=await r.post('swing',packet);assert.deepEqual(retry.flight,first.flight);assert.equal(retry.version,first.version);
+ await new Promise(resolve=>setTimeout(resolve,Math.max(0,first.flight.end+150-Date.now())));
+ const next=await r.post('swing',packet);
+ assert.deepEqual(next.score,[1,0]);assert.equal(next.phase,'serve');assert.equal(next.flight,null);
+});

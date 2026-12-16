@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {roomConnection,roomDelay} from '../server/room-connection.js';
+import {roomConnection,roomDelay,sendRallyTap} from '../server/room-connection.js';
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
 test('polls less in idle rooms, backs off transient failures and respects Retry-After',()=>{
  assert.ok(roomDelay('rally')<roomDelay('serve'));
@@ -11,15 +11,15 @@ test('polls less in idle rooms, backs off transient failures and respects Retry-
  assert.equal(roomDelay('rally',1,7500),7500);
 });
 function harness(){
- let timer=null,eligible=true,calls=[],results=[],failures=[];
+ let timer=null,eligible=true,fresh=false,calls=[],results=[],failures=[];
  const link=roomConnection({
   read:signal=>new Promise((resolve,reject)=>calls.push({resolve,reject,signal})),
   onSuccess:(snap,recovered)=>results.push([snap,recovered]),
   onFailure:(e,n)=>failures.push([e,n]),
-  eligible:()=>eligible,phase:()=> 'rally',jitter:()=>0,
+  eligible:()=>eligible,phase:()=> 'rally',fresh:()=>fresh,jitter:()=>0,
   setTimer:(fn,time)=>timer={fn,time},clearTimer:()=>timer=null
  });
- return {link,calls,results,failures,get timer(){return timer;},eligible(v){eligible=v;},tick(){const t=timer;assert.ok(t);timer=null;t.fn();}};
+ return {link,calls,results,failures,get timer(){return timer;},eligible(v){eligible=v;},fresh(v){fresh=v;},tick(){const t=timer;assert.ok(t);timer=null;t.fn();}};
 }
 test('keeps the same poll session through outages and avoids overlapping refreshes',async()=>{
  const h=harness();h.link.start();h.tick();
@@ -50,4 +50,27 @@ test('a network handoff cancels the hanging request and resumes immediately in t
  h.calls[0].resolve({seat:2,score:[2,5]});await flush();
  assert.deepEqual(h.results,[[{seat:2,score:[2,6]},false]]);
  assert.equal(h.failures.length,0);
+});
+
+test('fresh movement responses spare a redundant read, but recovery always reads',async()=>{
+ const h=harness();h.link.start();h.tick();
+ h.calls[0].resolve({seat:1,score:[0,1]});await flush();
+ h.fresh(true);h.tick();assert.equal(h.calls.length,1);
+ assert.equal(h.timer.time,235);
+ h.link.refresh();h.tick();assert.equal(h.calls.length,2);
+ h.calls[1].resolve({seat:1,score:[0,2]});await flush();
+ assert.deepEqual(h.results.at(-1),[{seat:1,score:[0,2]},false]);
+});
+test('fast dropped shot retries once; old rallies and rate limits do not retry',async()=>{
+ let count=0,ms=0,live=true,want=0;
+ const opts={clock:()=>ms,wait:async v=>{ms+=v;if(want===1)live=false;},isCurrent:()=>live,send:async()=>{
+  if(++count===1)throw new TypeError('socket dropped');
+  return 'shot sent';
+ }};
+ assert.equal(await sendRallyTap(opts),'shot sent');assert.equal(count,2);
+ want=1;count=0;ms=0;live=true;
+ await assert.rejects(sendRallyTap(opts),/socket dropped/);assert.equal(count,1);
+ count=0;ms=0;live=true;
+ await assert.rejects(sendRallyTap({...opts,send:async()=>{count++;throw Object.assign(new Error('busy'),{status:503,retryAfter:900});}}),/busy/);
+ assert.equal(count,1);
 });

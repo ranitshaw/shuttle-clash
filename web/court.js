@@ -11,7 +11,7 @@ const tag=new URLSearchParams(location.hash.slice(1)),deviceHost=tag.get('seat')
 const privateHost=deviceHost&&/^[a-f0-9]{32}$/.test(deviceHost)&&roomQuery&&/^[A-HJ-KM-NP-Z2-9]{8}$/.test(roomQuery)?{code:roomQuery,key:deviceHost}:null;
 if(tag.has('seat')||tag.has('host'))history.replaceState(null,'',location.pathname+location.search);
 const tabSeat='shuttle-seat',lastSeat='shuttle-last-seat',byRoom='shuttle-seats-by-room';
-let lastVersion=-1,bestTransit=Infinity,lastGoodRoomAt=0;
+let lastVersion=-1,bestTransit=Infinity,lastGoodRoomAt=0,lastMoveSnapshotAt=-Infinity;
 function status(x){say(by('status'),x);}
 function validSeat(v){return v&&/^[A-HJ-KM-NP-Z2-9]{8}$/.test(v.code)&&/^[a-f0-9]{32}$/.test(v.key)&&(v.expiresAt>0?Date.now()<v.expiresAt:!v.savedAt||Date.now()-v.savedAt<2*60*60*1000)?v:null;}
 function readSeat(store,key){try{return validSeat(JSON.parse(store.getItem(key)));}catch{return null;}}
@@ -62,6 +62,8 @@ async function api(cmd,extra={},externalSignal){
  if(reconnecting)recoverSeat(val);
  const version=Number.isSafeInteger(val.version)?val.version:0;
  if(version>lastVersion||(version===lastVersion&&seq>=lastReq)){
+  if(cmd==='move')lastMoveSnapshotAt=lastGoodRoomAt;
+  if(Number.isSafeInteger(val.swingSeq))swingSeq=Math.max(swingSeq,val.swingSeq);
   if(state&&state.round!==val.round){visuals.clear();predicted=null;pendingStop=null;cam=null;}
   if(session&&Number.isFinite(val.expiresAt)&&val.expiresAt>0&&session.expiresAt!==val.expiresAt){
    session={...session,expiresAt:val.expiresAt};rememberSeat(session);
@@ -78,16 +80,18 @@ async function api(cmd,extra={},externalSignal){
  }
  return val;
 }
-let reconnecting=false;
-function connectionMessage(message=''){
+let reconnecting=false,hardOffline=false;
+function connectionMessage(message='',slow=false){
  for(const id of ['lobby-connection','match-connection']){
-  const el=by(id);say(el,message);el.hidden=!message;
+  const el=by(id);say(el,message);el.hidden=!message;el.classList.toggle('is-slow',slow);
  }
 }
 function markInterrupted(){
- if(reconnecting)return;
- reconnecting=true;queuedMotion=null;queuedStop=null;stopSteer();stopLook();predicted=null;pendingStop=null;
- connectionMessage(navigator.onLine===false?'You’re offline. Your seat is saved.':'Reconnecting… your seat is saved.');
+ const offline=navigator.onLine===false;
+ if(reconnecting&&hardOffline===offline)return;
+ reconnecting=true;hardOffline=offline;
+ if(offline){queuedMotion=null;queuedStop=null;stopSteer();stopLook();predicted=null;pendingStop=null;}
+ connectionMessage(offline?'Offline · seat saved':state&&['rally','serve'].includes(state.phase)?'Connection slow · retrying':'Reconnecting… your seat is saved.',!offline&&!!state&&['rally','serve'].includes(state.phase));
 }
 function networkFailure(e){
  if(e?.reason==='room_expired'||e?.reason==='seat_missing'){leave(e.message,true);return;}
@@ -98,16 +102,17 @@ function networkFailure(e){
 function recoverSeat(val,recovered=false){
  if(!val||!session)return;
  const wasInterrupted=reconnecting;
- if(wasInterrupted){predicted=cam?{x:cam.x,z:cam.z}:null;pendingStop=null;bestTransit=Infinity;}
+ if(wasInterrupted&&hardOffline){predicted=cam?{x:cam.x,z:cam.z}:null;pendingStop=null;bestTransit=Infinity;}
  const isHost=val.you===(val.hostSeat??0),changed=session.seat!==val.you||session.isHost!==isHost;
  if(changed)session={...session,seat:val.you,isHost};
  if(wasInterrupted||recovered||changed)rememberSeat(session);
  if(wasInterrupted||recovered)status('');
- if(wasInterrupted){reconnecting=false;connectionMessage('');if(state?.phase==='lobby')paint();}
+ if(wasInterrupted){reconnecting=false;hardOffline=false;connectionMessage('');if(state?.phase==='lobby')paint();}
 }
 const link=roomConnection({
  read:signal=>api('state',{},signal),
  phase:()=>state?.phase,
+ fresh:()=>!reconnecting&&performance.now()-lastMoveSnapshotAt<290,
  eligible:()=>!!session&&!solo&&!document.hidden&&navigator.onLine!==false,
  onSuccess:recoverSeat,
  onFailure(e,failures){
@@ -118,7 +123,7 @@ const link=roomConnection({
 function watch(){link.start();}
 function reconnect(saved){
  if(!saved||busy||session)return;
- generation++;predicted=null;lastGoodRoomAt=performance.now();session=saved;state=null;lastVersion=-1;lastReq=0;bestTransit=Infinity;
+ generation++;predicted=null;lastGoodRoomAt=performance.now();lastMoveSnapshotAt=-Infinity;session=saved;state=null;lastVersion=-1;lastReq=0;bestTransit=Infinity;
  markInterrupted();watch();
 }
 function enter(cmd,code){
@@ -132,7 +137,7 @@ function stageRecord(){
  const id=solo?solo.localId:state.code+':'+(state.round||0);
  if(id&&me)document.dispatchEvent(new CustomEvent('match-finished',{detail:{id,mode:solo?'solo':'online',won:state.winner===me.team,you:state.score[me.team],other:state.score[1-me.team]}}));
 }
-function act(cmd,extra={}){if(['move','swing'].includes(cmd)&&(localPause||by('arena').classList.contains('layout-editing')))return;if(solo){const [changed,msg]=soloRules.act(solo,solo.players[0],cmd,extra,Date.now());if(msg)notice=msg;if(changed)paint();return;}if(!session||reconnecting)return;api(cmd,extra).catch(networkFailure);}
+function act(cmd,extra={}){if(['move','swing'].includes(cmd)&&(localPause||by('arena').classList.contains('layout-editing')))return;if(solo){const [changed,msg]=soloRules.act(solo,solo.players[0],cmd,extra,Date.now());if(msg)notice=msg;if(changed)paint();return;}if(!session||navigator.onLine===false||(reconnecting&&!['move','swing'].includes(cmd)))return;api(cmd,extra).catch(networkFailure);}
 const fullArena=by('arena'),fullRoot=document.documentElement,orientation=window.screen?.orientation;
 let orientationLocked=false,fullBusy=false;
 const isFull=()=>document.fullscreenElement===fullRoot||document.webkitFullscreenElement===fullRoot;
@@ -180,7 +185,7 @@ function leave(msg='',forget=false){
   rememberSeat(old,true);
  }else if(old&&forget)forgetSeat(old);
  void exitFull();fullHelp();closeControls(false);setAim(0);resetLook();solo=null;soloPaused=0;localPause=false;predicted=null;ArenaArt.reset();visuals.clear();rosterSignature='';generation++;
- link.stop();stopSteer();session=null;state=null;reconnecting=false;connectionMessage('');cam=null;notice='';lastVersion=-1;lastReq=0;
+ link.stop();stopSteer();session=null;state=null;reconnecting=false;hardOffline=false;lastMoveSnapshotAt=-Infinity;connectionMessage('');cam=null;notice='';lastVersion=-1;lastReq=0;
  moveCustomizer(false);delete by('room-name').dataset.identity;document.body.classList.remove('match-open');by('arena').hidden=true;by('lobby').hidden=false;by('waiting').hidden=true;by('entry').hidden=false;status(msg);updateRejoin();
 }
 let rosterSignature='',lobbyBusy=false;
@@ -309,10 +314,15 @@ function endMembership(){
 }
 
 by('start').onclick=()=>act('start');by('again').onclick=()=>solo?beginSolo():act('start');
-let lastTouchSwing=-Infinity;
+let lastTouchSwing=-Infinity,swingSeq=0;
 function racketSwing(){
- if(!state||(!solo&&reconnecting)||state.phase==='done'||localPause||by('arena').classList.contains('layout-editing')||!by('pause-card').hidden)return;
- anim=performance.now();notice='';act('swing',solo?{aim}:{aim,round:state.round??0,flight:state.flight?.start??null});
+  if(!state||(!solo&&(!session||navigator.onLine===false))||state.phase==='done'||localPause||by('arena').classList.contains('layout-editing')||!by('pause-card').hidden)return;
+ anim=performance.now();notice='';
+ if(solo){act('swing',{aim});return;}
+ swingSeq=Math.max(swingSeq+1,Date.now()*1000);
+ const gen=generation,round=state.round??0,flight=state.flight?.start??null,score=state.score.slice(),packet={aim,round,flight,score,swingSeq};
+ const isCurrent=()=>gen===generation&&swingSeq===packet.swingSeq&&!localPause&&navigator.onLine!==false&&state?.round===round&&(state.flight?.start??null)===flight&&state.score[0]===score[0]&&state.score[1]===score[1];
+ void sendRallyTap({send:()=>api('swing',packet),isCurrent}).catch(e=>{if(gen===generation)networkFailure(e);});
 }
 by('swing').addEventListener('pointerdown',event=>{
  if(event.pointerType!=='touch'&&event.pointerType!=='pen')return;
@@ -438,20 +448,20 @@ function stopSteer(event){
 }
 let motionWriter=null,queuedMotion=null,stopWriter=null,queuedStop=null;
 function sendDirection(dx,dz){
- if(!session||solo||reconnecting)return;
+ if(!session||solo||navigator.onLine===false)return;
  moveSeq=Math.max(moveSeq+1,Date.now()*1000);
  queuedMotion={stream:true,seq:moveSeq,dx,dz,gen:generation};
  if(!motionWriter||motionWriter.gen!==generation)void writeMotion();
 }
 async function writeMotion(){
- const body=queuedMotion;if(!body||reconnecting||body.gen!==generation)return;
+ const body=queuedMotion;if(!body||navigator.onLine===false||body.gen!==generation)return;
  queuedMotion=null;const {gen,...packet}=body;motionWriter=body;
  try{await api('move',packet);}
  catch(e){if(gen===generation)networkFailure(e);}
  finally{if(motionWriter===body){motionWriter=null;if(queuedMotion)void writeMotion();}}
 }
 function sendStop(){
- if(!session||solo||reconnecting)return;
+ if(!session||solo||navigator.onLine===false)return;
  moveSeq=Math.max(moveSeq+1,Date.now()*1000);
  // Let a release overtake a delayed direction request. Ordered seqs mean the
  // server will reject that older direction even if it arrives after the stop.
@@ -460,14 +470,14 @@ function sendStop(){
  if(!stopWriter||stopWriter.gen!==generation)void writeStop();
 }
 async function writeStop(){
- const body=queuedStop;if(!body||reconnecting||body.gen!==generation)return;
+ const body=queuedStop;if(!body||navigator.onLine===false||body.gen!==generation)return;
  queuedStop=null;const {gen,...packet}=body;stopWriter=body;
  try{await api('move',packet);}
  catch(e){if(gen===generation)networkFailure(e);}
  finally{if(stopWriter===body){stopWriter=null;if(queuedStop)void writeStop();}}
 }
 function sendSteer(){
- if(solo||reconnecting||(finger===null&&moveKeys.size===0)||!session)return;
+ if(solo||navigator.onLine===false||(finger===null&&moveKeys.size===0)||!session)return;
  const now=performance.now(),{x:dx,z:dz}=ShuttleMotion.direction(steerX,steerZ,shownYaw),intensity=Math.hypot(dx,dz);
  if(intensity<.035){if(streaming){sendStop();streaming=false;lastSteerX=lastSteerZ=0;}return;}
  const changed=Math.hypot(dx-lastSteerX,dz-lastSteerZ)>.16;
@@ -658,6 +668,6 @@ const resume=privateHost||(roomQuery?seatFor(roomQuery):tabSaved||(!deviceSaved?
 if(resume&&(!roomQuery||resume.code===roomQuery.toUpperCase()))reconnect(resume);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)link.suspend();else link.resume();});
 window.addEventListener('pageshow',event=>{if(event.persisted)link.resume();});
-window.addEventListener('online',()=>link.refresh());
+window.addEventListener('online',()=>{lastMoveSnapshotAt=-Infinity;link.refresh();});
 window.addEventListener('offline',()=>{if(session&&!solo){link.suspend();markInterrupted();}});
 window.addEventListener('storage',event=>{if(event.key===lastSeat)updateRejoin();});
