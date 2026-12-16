@@ -9,8 +9,10 @@ const motion=runInNewContext(readFileSync('web/motion.js','utf8')+'\nShuttleMoti
 test('isolated slow writes and short gaps do not stop play; repeated stale reads do',()=>{
  assert.equal(roomNeedsRecovery({failures:1,sinceFresh:2700}),false);
  assert.equal(roomNeedsRecovery({failures:3,sinceFresh:150}),false);
- assert.equal(roomNeedsRecovery({failures:2,sinceFresh:2700}),true);
- assert.equal(roomNeedsRecovery({sinceFresh:4300}),true);
+ assert.equal(roomNeedsRecovery({failures:2,sinceFresh:2700}),false);
+ assert.equal(roomNeedsRecovery({failures:2,sinceFresh:3300}),true);
+ assert.equal(roomNeedsRecovery({sinceFresh:4300}),false);
+ assert.equal(roomNeedsRecovery({sinceFresh:5700}),true);
  assert.equal(roomNeedsRecovery({offline:true}),true);
  assert.ok(roomRequestLimit('move')<roomRequestLimit('state'));
 });
@@ -25,11 +27,13 @@ test('a sudden remote position correction eases in rather than teleporting',()=>
  for(let i=0;i<45;i++)position=motion.remote(position,{x:.8,z:.6},1/60);
  assert.ok(Math.abs(position.x-.8)<.025&&Math.abs(position.z-.6)<.025);
 });
-function room(phase,expires){
+function room(phase,expires,{compete=false}={}){
  const players=[member(0,{},'Host'),member(1,{},'Guest')],code='ABCDEFGH';
  let row={expires,version:0,data:{code,players,phase,server:0,flight:null,winner:null,score:[0,0]}};
  const store={async get(_,now){return row.expires>now?structuredClone(row):null;},async save(_,version,data,renewal){
-  assert.equal(version,row.version);row={version:version+1,data:structuredClone(data),expires:renewal??row.expires};return true;
+  assert.equal(version,row.version);
+  if(compete){row={...row,version:row.version+1};return false;}
+  row={version:version+1,data:structuredClone(data),expires:renewal??row.expires};return true;
  }};
  const post=async(cmd,body={})=>(await handleRooms(new Request('https://test.invalid/api/'+cmd,{
   method:'POST',headers:{Origin:'https://test.invalid','Content-Type':'application/json'},
@@ -59,4 +63,12 @@ test('a brief movement packet gap remains smooth and the ordered stop still wins
  const delayed=await r.post('move',{stream:true,seq:14,dx:1,dz:0});
  assert.equal(delayed.players.find(p=>p.seat===0).motion,null);
  assert.equal(delayed.moveSeq,15);
+});
+
+test('a competing room write does not fail state refresh or return speculative room data',async()=>{
+ const expires=Date.now()+2500;
+ const r=room('serve',expires,{compete:true});
+ const snapshot=await r.post('state');assert.equal(snapshot.you,0);
+ assert.equal(snapshot.version,1);assert.equal(snapshot.expiresAt,expires);
+ assert.deepEqual(snapshot.score,[0,0]);assert.equal(snapshot.phase,'serve');
 });

@@ -33,6 +33,9 @@ export async function handleRooms(request,store){
    const free=[0,1,2,3].find(id=>!st.players.some(player=>player.seat===id));
    p=member(free,body.avatar,body.name,nextTeam(st));st.players.push(p);placeTeams(st);change=true;
   }else if(!p)return json(403,{error:'Join this room before playing.',reason:'seat_missing'});
+  // If a peer won an optimistic write, give state readers its committed
+  // snapshot instead of repeatedly racing writes during the same rally.
+  if(cmd==='state'&&attempt>0)return json(200,{...send(st,p.seat,now),serverSentAt:Date.now(),expiresAt:Number(row.expires)||0,version:row.version});
   if(cmd!=='leave')change=advance(st,now)||change;
   if(!['state','join'].includes(cmd)){const a=act(st,p,cmd,body,now);change=change||a[0];message=a[1];}
   const expiry=Number(row.expires)||0;

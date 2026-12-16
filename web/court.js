@@ -39,10 +39,16 @@ function forgetSeat(v){
  }catch{}
 }
 function updateRejoin(){by('rejoin').hidden=!(roomQuery?seatFor(roomQuery)||readSeat(localStorage,lastSeat):readSeat(localStorage,lastSeat));}
-async function api(cmd,extra={}){
- const sent=Date.now(),seq=++sequence,gen=generation,res=await fetch('/api/'+cmd,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...session,...extra}),signal:typeof AbortSignal.timeout==='function'?AbortSignal.timeout(roomRequestLimit(cmd)):undefined});
- const val=await res.json().catch(()=>null);
- if(gen!==generation)return;
+async function api(cmd,extra={},externalSignal){
+ const sent=Date.now(),seq=++sequence,gen=generation,controller=new AbortController();
+ const abort=()=>controller.abort(),deadline=setTimeout(abort,roomRequestLimit(cmd));
+ if(externalSignal?.aborted)abort();else externalSignal?.addEventListener('abort',abort,{once:true});
+ let res,val;
+ try {
+  res=await fetch('/api/'+cmd,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...session,...extra}),signal:controller.signal});
+  val=await res.json().catch(()=>null);
+ }finally{clearTimeout(deadline);externalSignal?.removeEventListener('abort',abort);}
+ if(gen!==generation||externalSignal?.aborted)return;
  if(res.ok&&cmd==='leave'&&val?.left===true&&val.code===session?.code)return val;
  if(!res.ok||!val||!Array.isArray(val.players)){
   const error=new Error(val?.error||'Room connection interrupted.');error.status=res.status;error.reason=val?.reason;
@@ -53,6 +59,7 @@ async function api(cmd,extra={}){
  if(session&&val.code!==session.code)return;
  if(cmd==='create'||cmd==='join'){session={code:val.code,key:val.key,seat:val.you,isHost:val.you===(val.hostSeat??0),savedAt:Date.now(),expiresAt:val.expiresAt||0};rememberSeat(session);lastReq=0;lastVersion=-1;bestTransit=Infinity;}
  lastGoodRoomAt=performance.now();
+ if(reconnecting)recoverSeat(val);
  const version=Number.isSafeInteger(val.version)?val.version:0;
  if(version>lastVersion||(version===lastVersion&&seq>=lastReq)){
   if(state&&state.round!==val.round){visuals.clear();predicted=null;pendingStop=null;cam=null;}
@@ -84,22 +91,25 @@ function markInterrupted(){
 }
 function networkFailure(e){
  if(e?.reason==='room_expired'||e?.reason==='seat_missing'){leave(e.message,true);return;}
- if(roomNeedsRecovery({offline:navigator.onLine===false,sinceFresh:performance.now()-lastGoodRoomAt}))markInterrupted();
- link.resume();
+ if(navigator.onLine===false)markInterrupted();
+ // The regular state loop owns retry backoff. Failed aim/movement packets
+ // must not cause extra polling while the connection is already congested.
+}
+function recoverSeat(val,recovered=false){
+ if(!val||!session)return;
+ const wasInterrupted=reconnecting;
+ if(wasInterrupted){predicted=cam?{x:cam.x,z:cam.z}:null;pendingStop=null;bestTransit=Infinity;}
+ const isHost=val.you===(val.hostSeat??0),changed=session.seat!==val.you||session.isHost!==isHost;
+ if(changed)session={...session,seat:val.you,isHost};
+ if(wasInterrupted||recovered||changed)rememberSeat(session);
+ if(wasInterrupted||recovered)status('');
+ if(wasInterrupted){reconnecting=false;connectionMessage('');if(state?.phase==='lobby')paint();}
 }
 const link=roomConnection({
- read:()=>api('state'),
+ read:signal=>api('state',{},signal),
  phase:()=>state?.phase,
  eligible:()=>!!session&&!solo&&!document.hidden&&navigator.onLine!==false,
- onSuccess(val,recovered){
-  if(!val||!session)return;
-  if(reconnecting){predicted=cam?{x:cam.x,z:cam.z}:null;pendingStop=null;bestTransit=Infinity;}
-  const isHost=val.you===(val.hostSeat??0),changed=session.seat!==val.you||session.isHost!==isHost;
-  if(changed)session={...session,seat:val.you,isHost};
-  if(reconnecting||recovered||changed)rememberSeat(session);
-  if(reconnecting||recovered)status('');
-  reconnecting=false;connectionMessage('');if(state?.phase==='lobby')paint();
- },
+ onSuccess:recoverSeat,
  onFailure(e,failures){
   if(e?.reason==='room_expired'||e?.reason==='seat_missing'){leave(e.message,true);return;}
   if(roomNeedsRecovery({failures,sinceFresh:performance.now()-lastGoodRoomAt,offline:navigator.onLine===false}))markInterrupted();
@@ -648,6 +658,6 @@ const resume=privateHost||(roomQuery?seatFor(roomQuery):tabSaved||(!deviceSaved?
 if(resume&&(!roomQuery||resume.code===roomQuery.toUpperCase()))reconnect(resume);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)link.suspend();else link.resume();});
 window.addEventListener('pageshow',event=>{if(event.persisted)link.resume();});
-window.addEventListener('online',()=>link.resume());
+window.addEventListener('online',()=>link.refresh());
 window.addEventListener('offline',()=>{if(session&&!solo){link.suspend();markInterrupted();}});
 window.addEventListener('storage',event=>{if(event.key===lastSeat)updateRejoin();});
